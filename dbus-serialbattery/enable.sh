@@ -118,7 +118,20 @@ fi
 # BMS service ~30 s after it first comes up.
 # log the output to a file and run it in the background to prevent blocking the boot process
 rclocal_line="bash /data/apps/dbus-serialbattery/enable.sh --boot > /data/apps/dbus-serialbattery/startup.log 2>&1 &"
+
+# remove any premature exit 0 statements to ensure commands are executed at boot
+had_exit=false
+if grep -qE '^[[:space:]]*exit[[:space:]]+0' "$filename"; then
+    had_exit=true
+    sed -i '/^[[:space:]]*exit[[:space:]][[:space:]]*0/d' "$filename"
+fi
+
 grep -qxF "$rclocal_line" "$filename" || echo "$rclocal_line" >> "$filename"
+
+# ensure exit 0 is at the end if it was present
+if [ "$had_exit" = true ]; then
+    echo "exit 0" >> "$filename"
+fi
 
 
 
