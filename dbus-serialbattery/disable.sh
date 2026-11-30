@@ -83,7 +83,7 @@ pkill -f "python .*/dbus-serialbattery.py can.*"
 
 
 # remove enable script from rc.local
-sed -i "\;bash /data/apps/dbus-serialbattery/enable.sh > /data/apps/dbus-serialbattery/startup.log 2>&1 &;d" /data/rc.local
+sed -i '\|/data/apps/dbus-serialbattery/enable.sh|d' /data/rc.local
 
 
 ### needed for upgrading from older versions | start ###
