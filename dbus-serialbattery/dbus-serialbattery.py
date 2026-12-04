@@ -163,14 +163,15 @@ def main():
     signal.signal(signal.SIGINT, exit_driver)
     signal.signal(signal.SIGTERM, exit_driver)
 
-    def poll_battery(loop) -> bool:
+    def poll_battery(loop, from_timer: bool = False) -> bool:
         """
         Polls the battery for data and updates it on the dbus.
         Calls `publish_battery` from DbusHelper for each battery instance which
         then calls `refresh_data` from the battery instance to update the data.
 
         :param loop: The main event loop
-        :return: Always returns True
+        :param from_timer: True, if called by the GLib polling timer
+        :return: True to keep the polling timer, False if it was replaced by a timer with a new interval
         """
         global delayed_loop_count
 
@@ -207,10 +208,17 @@ def main():
             if new_poll_interval > 60000:
                 new_poll_interval = 60000
 
+            old_poll_interval = battery[first_key].poll_interval
             battery[first_key].poll_interval = new_poll_interval
             logger.warning(f"Polling took too long for the last {count_for_loops} cycles. Set to {new_poll_interval/1000:.3f} s")
 
             delayed_loop_count = 0
+
+            # A GLib timer keeps the interval it was created with, so changing poll_interval alone
+            # had no effect. Start a timer with the new interval and remove the current one.
+            if from_timer and new_poll_interval != old_poll_interval:
+                GLib.timeout_add(int(new_poll_interval), lambda: poll_battery(loop, from_timer=True))
+                return False
 
         return True
 
@@ -658,7 +666,7 @@ def main():
         # schedule periodic polling
         GLib.timeout_add(
             battery[first_key].poll_interval,
-            lambda: poll_battery(mainloop),
+            lambda: poll_battery(mainloop, from_timer=True),
         )
 
     # print log at this point, else not all data is correctly populated
