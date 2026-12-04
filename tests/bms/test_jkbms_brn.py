@@ -113,6 +113,33 @@ def test_translate_grows_existing_array_after_reconnect(jk):
     assert voltages[31] == pytest.approx(3.331)
 
 
+def test_exits_for_clean_restart_after_connections_without_data(jk, monkeypatch):
+    exit_codes = []
+    monkeypatch.setattr(jkbms_brn.os, "_exit", lambda code: exit_codes.append(code))
+
+    for _ in range(jkbms_brn.MAX_CONNECTIONS_WITHOUT_DATA - 1):
+        asyncio.run(asyncio.wait_for(jk.asy_connect_and_scrape(), timeout=5))
+        jk.exit_if_reconnects_get_no_data()
+    assert exit_codes == []
+
+    asyncio.run(asyncio.wait_for(jk.asy_connect_and_scrape(), timeout=5))
+    jk.exit_if_reconnects_get_no_data()
+    assert exit_codes == [1]
+
+
+def test_connection_with_data_resets_counter(jk):
+    jk.connections_without_data = 2
+
+    async def scenario():
+        task = asyncio.ensure_future(jk.asy_connect_and_scrape())
+        await asyncio.sleep(0.1)
+        jk.bms_status["last_update"] = time()  # one frame, then silence
+        await asyncio.wait_for(task, timeout=5)
+
+    asyncio.run(scenario())
+    assert jk.connections_without_data == 0
+
+
 def test_hanging_connect_does_not_block_reconnect(jk):
     FakeBleakClient.connect_hangs = True
 

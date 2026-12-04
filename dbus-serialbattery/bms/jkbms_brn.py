@@ -9,6 +9,7 @@ from struct import unpack_from, calcsize
 from bleak import BleakScanner, BleakClient, exc
 from time import sleep, time
 import asyncio
+import os
 import threading
 import sys
 
@@ -36,6 +37,8 @@ NO_DATA_RECONNECT_S = 20
 DISCONNECT_TIMEOUT_S = 10
 # maximum time for a whole connection attempt (device lookup/scan and connect)
 CONNECT_TIMEOUT_S = 60
+# exit the driver for a clean restart, if this many connections in a row delivered no data at all
+MAX_CONNECTIONS_WITHOUT_DATA = 3
 CHAR_HANDLE = "0000ffe1-0000-1000-8000-00805f9b34fb"
 CHAR_HANDLE_FAILOVER = 4
 MODEL_NBR_UUID = "00002a24-0000-1000-8000-00805f9b34fb"
@@ -166,6 +169,7 @@ class Jkbms_Brn:
         self.trigger_soc_reset = False
         self.bt_client = None
         self.last_status = {"device_info": False, "cell_info": False, "settings": False}
+        self.connections_without_data = 0
 
     async def scanForDevices(self):
         devices = await BleakScanner.discover()
@@ -506,8 +510,14 @@ class Jkbms_Brn:
                     # The BMS can stop sending notifications while BlueZ still reports the link as
                     # connected. Without this check the loop never notices and the driver only
                     # recovers when it exits after BLOCK_ON_DISCONNECT_TIMEOUT_MINUTES.
-                    last_data = max(self.bms_status.get("last_update", 0), connected_at)
+                    last_update = self.bms_status.get("last_update", 0)
+                    if last_update >= connected_at:
+                        self.connections_without_data = 0
+
+                    last_data = max(last_update, connected_at)
                     if time() - last_data > NO_DATA_RECONNECT_S:
+                        if last_update < connected_at:
+                            self.connections_without_data += 1
                         logger.info(f"|- No data received for {int(time() - last_data)} s although connected, reconnecting")
                         break
 
@@ -557,10 +567,25 @@ class Jkbms_Brn:
             logger.debug("scraping thread started -> main thread id: " + str(self.main_thread.ident) + " scraping thread: " + str(self.bt_thread.ident))
             self.bt_thread.join()
             if self.should_be_scraping is True:
+                self.exit_if_reconnects_get_no_data()
                 logger.debug("scraping thread ended: reseting bluetooth and restarting")
                 if self.bt_reset is not None:
                     self.bt_reset()
                 sleep(2)
+
+    def exit_if_reconnects_get_no_data(self):
+        """
+        Exit the driver, if several connections in a row were established but delivered no data at all.
+
+        Seen after bluetoothd was unresponsive for a while: every reconnect from the same process
+        succeeded but no notification arrived anymore, while a new process got data within seconds.
+        Exit so that the service supervisor restarts the driver with a clean state.
+        """
+        if self.connections_without_data >= MAX_CONNECTIONS_WITHOUT_DATA:
+            logger.error(f">>> {self.connections_without_data} connections in a row delivered no data. Exit driver for a clean restart...")
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os._exit(1)
 
     def start_scraping(self):
         self.main_thread = threading.current_thread()
