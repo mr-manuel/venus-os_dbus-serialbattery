@@ -228,3 +228,38 @@ def test_unknown_device_falls_back_to_address(jk, monkeypatch):
     asyncio.run(asyncio.wait_for(jk.asy_connect_and_scrape(), timeout=5))
 
     assert FakeBleakClient.instances[-1].address == MAC
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+def _feed(jk, monkeypatch, chunks_with_gaps):
+    """Feed (gap_in_seconds, chunk) pairs to ncallback and return what reaches frame assembly."""
+    clock = Clock()
+    monkeypatch.setattr(jkbms_brn, "time", clock)
+    assembled = []
+    jk.assemble_frame = lambda data: assembled.append(bytes(data))
+    for gap, chunk in chunks_with_gaps:
+        clock.now += gap
+        jk.ncallback(0, bytearray(chunk))
+    return assembled
+
+
+def test_duplicate_notifications_are_dropped(jk, monkeypatch):
+    """After a reconnect BlueZ delivered every notification twice, about 0.4 ms apart."""
+    frame_chunks = [b"\x55\xaa\xeb\x90\x02" + bytes([i]) * 20 for i in range(3)]
+    feed = []
+    for chunk in frame_chunks:
+        feed += [(0.05, chunk), (0.0004, chunk), (0.0003, chunk)]  # sent once, delivered three times
+
+    assert _feed(jk, monkeypatch, feed) == frame_chunks
+
+
+def test_identical_chunks_far_apart_are_kept(jk, monkeypatch):
+    keepalive = b"\xaa\x55\x90\xeb"
+    assert _feed(jk, monkeypatch, [(0.1, keepalive), (0.1, keepalive), (0.1, keepalive)]) == [keepalive] * 3

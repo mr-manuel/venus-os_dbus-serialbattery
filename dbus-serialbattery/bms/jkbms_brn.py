@@ -47,6 +47,8 @@ CONNECT_TIMEOUT_S = 60
 MAX_CONNECTIONS_WITHOUT_DATA = 3
 # request settings or device info again, if no reply was received within this many seconds
 REQUEST_RETRY_S = 5
+# an identical notification within this time is a duplicate delivered by BlueZ, not new data
+DUPLICATE_NOTIFICATION_S = 0.01
 CHAR_HANDLE = "0000ffe1-0000-1000-8000-00805f9b34fb"
 CHAR_HANDLE_FAILOVER = 4
 MODEL_NBR_UUID = "00002a24-0000-1000-8000-00805f9b34fb"
@@ -178,6 +180,9 @@ class Jkbms_Brn:
         self.bt_client = None
         self.last_status = {"device_info": False, "cell_info": False, "settings": False}
         self.connections_without_data = 0
+        self.last_notification = b""
+        self.last_notification_time = 0
+        self.duplicate_notifications = 0
 
     async def scanForDevices(self):
         devices = await BleakScanner.discover()
@@ -376,6 +381,22 @@ class Jkbms_Brn:
         capture_raw_data(self.address, "rx", data)
         logger.debug(f"--> NEW PACKAGE! length:  {len(data)}")
         logger.debug("ncallback(): " + bytearray_to_string(data))
+
+        # After a reconnect from the same process, BlueZ can deliver every notification twice
+        # (or more): it keeps a stale notification registration and emits one D-Bus signal per
+        # registration. Duplicates arrive within about 1 ms, while real chunks are at least ~15 ms
+        # apart and never identical back-to-back. Appending a chunk twice breaks every frame (CRC),
+        # so no data was decoded at all.
+        now = time()
+        if data == self.last_notification and now - self.last_notification_time < DUPLICATE_NOTIFICATION_S:
+            self.last_notification_time = now
+            self.duplicate_notifications += 1
+            if self.duplicate_notifications in (1, 100) or self.duplicate_notifications % 1000 == 0:
+                logger.info(f"|- Ignoring duplicate Bluetooth notifications ({self.duplicate_notifications} so far)")
+            return
+        self.last_notification = bytes(data)
+        self.last_notification_time = now
+
         self.assemble_frame(data)
 
     def crc(self, arr: bytearray, length: int) -> int:
