@@ -30,6 +30,10 @@ else:
 
 # zero means parse all incoming data (every second)
 CELL_INFO_REFRESH_S = 0
+# reconnect, if no frame was received for this many seconds while BlueZ still reports the link as connected
+NO_DATA_RECONNECT_S = 20
+# maximum time to wait for BlueZ to confirm a disconnect
+DISCONNECT_TIMEOUT_S = 10
 CHAR_HANDLE = "0000ffe1-0000-1000-8000-00805f9b34fb"
 CHAR_HANDLE_FAILOVER = 4
 MODEL_NBR_UUID = "00002a24-0000-1000-8000-00805f9b34fb"
@@ -483,10 +487,20 @@ class Jkbms_Brn:
 
                 await self.request_bt("device_info", self.bt_client)
 
+                connected_at = time()
                 while self.bt_client.is_connected and self.run and self.main_thread.is_alive():
                     if self.trigger_soc_reset:
                         self.trigger_soc_reset = False
                         await self.reset_soc_jk(self.bt_client)
+
+                    # The BMS can stop sending notifications while BlueZ still reports the link as
+                    # connected. Without this check the loop never notices and the driver only
+                    # recovers when it exits after BLOCK_ON_DISCONNECT_TIMEOUT_MINUTES.
+                    last_data = max(self.bms_status.get("last_update", 0), connected_at)
+                    if time() - last_data > NO_DATA_RECONNECT_S:
+                        logger.info(f"|- No data received for {int(time() - last_data)} s although connected, reconnecting")
+                        break
+
                     await asyncio.sleep(0.01)
 
             except exc.BleakDeviceNotFoundError:
@@ -508,7 +522,9 @@ class Jkbms_Brn:
                 self.run = False
                 if self.bt_client.is_connected:
                     try:
-                        await self.bt_client.disconnect()
+                        # BlueZ may never answer the Disconnect call when it is in a bad state,
+                        # which would block this thread (and the reconnect) forever
+                        await asyncio.wait_for(self.bt_client.disconnect(), timeout=DISCONNECT_TIMEOUT_S)
                         logger.info("BLE client disconnected")
                     except Exception:
                         (

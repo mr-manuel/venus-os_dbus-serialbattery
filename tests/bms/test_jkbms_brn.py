@@ -1,0 +1,100 @@
+# -*- coding: utf-8 -*-
+"""Tests for the JKBMS BLE connection loop (bms/jkbms_brn.py)."""
+
+import asyncio
+import os
+import sys
+import threading
+from time import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "dbus-serialbattery"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "dbus-serialbattery", "ext"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "dbus-serialbattery", "ext", "velib_python"))
+
+import pytest  # noqa: E402
+
+import bms.jkbms_brn as jkbms_brn  # noqa: E402
+from bms.jkbms_brn import Jkbms_Brn  # noqa: E402
+
+MAC = "C8:47:80:00:00:01"
+
+
+class FakeBleakClient:
+    """Connects instantly and reports connected until disconnect() is called. Sends no data by itself."""
+
+    instances = []
+    disconnect_hangs = False
+
+    def __init__(self, address, *args, **kwargs):
+        self.address = address
+        self.is_connected = False
+        self.disconnect_calls = 0
+        FakeBleakClient.instances.append(self)
+
+    async def connect(self, *args, **kwargs):
+        self.is_connected = True
+
+    async def start_notify(self, *args, **kwargs):
+        pass
+
+    async def write_gatt_char(self, *args, **kwargs):
+        pass
+
+    async def disconnect(self):
+        self.disconnect_calls += 1
+        if FakeBleakClient.disconnect_hangs:
+            await asyncio.Event().wait()  # never returns, like a BlueZ call that gets no reply
+        self.is_connected = False
+
+
+@pytest.fixture
+def jk(monkeypatch):
+    FakeBleakClient.instances = []
+    FakeBleakClient.disconnect_hangs = False
+    monkeypatch.setattr(jkbms_brn, "BleakClient", FakeBleakClient)
+    monkeypatch.setattr(jkbms_brn, "NO_DATA_RECONNECT_S", 0.3, raising=False)
+    monkeypatch.setattr(jkbms_brn, "DISCONNECT_TIMEOUT_S", 0.2, raising=False)
+
+    jk = Jkbms_Brn(MAC)
+    jk.bms_status = {}  # class attribute by default, keep tests independent
+    jk.main_thread = threading.current_thread()
+
+    async def no_request(rtype, client):
+        pass
+
+    jk.request_bt = no_request
+    return jk
+
+
+def test_reconnects_when_bms_goes_silent_while_connected(jk):
+    """Before the fix, the loop kept waiting forever as long as BlueZ reported the link as connected."""
+    jk.bms_status["last_update"] = time() - 60  # data from an earlier session
+
+    asyncio.run(asyncio.wait_for(jk.asy_connect_and_scrape(), timeout=5))
+
+    client = FakeBleakClient.instances[-1]
+    assert client.disconnect_calls == 1
+    assert jk.run is False
+
+
+def test_keeps_connection_while_data_arrives(jk):
+    async def scenario():
+        task = asyncio.ensure_future(jk.asy_connect_and_scrape())
+        # feed frames for 1 s, more than three times NO_DATA_RECONNECT_S
+        end = time() + 1.0
+        while time() < end:
+            jk.bms_status["last_update"] = time()
+            await asyncio.sleep(0.05)
+        assert not task.done(), "reconnected although data was arriving"
+        jk.run = False
+        await asyncio.wait_for(task, timeout=2)
+
+    asyncio.run(scenario())
+
+
+def test_hanging_disconnect_does_not_block_reconnect(jk):
+    FakeBleakClient.disconnect_hangs = True
+
+    asyncio.run(asyncio.wait_for(jk.asy_connect_and_scrape(), timeout=5))
+
+    assert FakeBleakClient.instances[-1].disconnect_calls == 1
