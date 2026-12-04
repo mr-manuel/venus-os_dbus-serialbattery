@@ -7,7 +7,7 @@
 
 from battery import Battery, Cell
 from typing import Callable
-from utils import logger, AUTO_RESET_SOC, BLUETOOTH_FORCE_RESET_BLE_STACK, BLUETOOTH_USE_POLLING
+from utils import logger, AUTO_RESET_SOC, BLUETOOTH_FORCE_RESET_BLE_STACK, BLUETOOTH_HOLD_LAST_VALUES_SECONDS, BLUETOOTH_USE_POLLING
 from utils_ble import restart_ble_hardware_and_bluez_driver
 from time import sleep, time
 from bms.jkbms_brn import Jkbms_Brn
@@ -30,6 +30,7 @@ class Jkbms_Ble(Battery):
         self.unique_identifier_tmp = ""
         self.history.exclude_values_to_calculate = ["charge_cycles"]
         self.last_stale_data_log = 0
+        self.holding_last_values = False
 
         logger.info("Init of Jkbms_Ble at " + address)
 
@@ -167,14 +168,31 @@ class Jkbms_Ble(Battery):
 
             last_update = int(time() - st["last_update"])
 
-            # Data older than 15 s is stale and must never be published as fresh. Only the
+            # Bridge short Bluetooth disconnects: while the connection thread reconnects, keep
+            # publishing the last values for up to BLUETOOTH_HOLD_LAST_VALUES_SECONDS instead of
+            # reporting the battery as not responding and resetting its values.
+            if 15 <= last_update < BLUETOOTH_HOLD_LAST_VALUES_SECONDS:
+                if not self.holding_last_values:
+                    self.holding_last_values = True
+                    logger.info(
+                        f"Jkbms_Ble: No fresh data since {last_update} s. Holding the last values for up to "
+                        + f"{BLUETOOTH_HOLD_LAST_VALUES_SECONDS} s while reconnecting."
+                    )
+                return True
+
+            if self.holding_last_values and last_update < 15:
+                self.holding_last_values = False
+                logger.info("Jkbms_Ble: Receiving fresh data again.")
+
+            # Data older than the hold time is stale and must never be published as fresh. Only the
             # logging and the checks below are rate limited to once every 15 s. Before, stale
             # data was only rejected when the age was an exact multiple of 15 s, so all other
             # polls published old values as good and could even reset the error counter.
-            if last_update >= 15 and time() - self.last_stale_data_log < 15:
+            if last_update >= BLUETOOTH_HOLD_LAST_VALUES_SECONDS and time() - self.last_stale_data_log < 15:
                 return False
 
-            if last_update >= 15:
+            if last_update >= BLUETOOTH_HOLD_LAST_VALUES_SECONDS:
+                self.holding_last_values = False
                 self.last_stale_data_log = time()
                 logger.info(f"Jkbms_Ble: Bluetooth connection interrupted. Got no fresh data since {last_update} s.")
 

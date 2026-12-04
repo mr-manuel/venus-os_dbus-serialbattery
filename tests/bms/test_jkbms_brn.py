@@ -5,6 +5,7 @@ import asyncio
 import os
 import sys
 import threading
+import types
 from time import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "dbus-serialbattery"))
@@ -59,6 +60,8 @@ def jk(monkeypatch):
     monkeypatch.setattr(jkbms_brn, "NO_DATA_RECONNECT_S", 0.3, raising=False)
     monkeypatch.setattr(jkbms_brn, "DISCONNECT_TIMEOUT_S", 0.2, raising=False)
     monkeypatch.setattr(jkbms_brn, "CONNECT_TIMEOUT_S", 0.2, raising=False)
+    monkeypatch.setattr(jkbms_brn, "REQUEST_RETRY_S", 0.1, raising=False)
+    monkeypatch.setattr(jkbms_brn, "get_device", None, raising=False)
 
     jk = Jkbms_Brn(MAC)
     jk.bms_status = {}  # class attribute by default, keep tests independent
@@ -154,3 +157,74 @@ def test_hanging_disconnect_does_not_block_reconnect(jk):
     asyncio.run(asyncio.wait_for(jk.asy_connect_and_scrape(), timeout=5))
 
     assert FakeBleakClient.instances[-1].disconnect_calls == 1
+
+
+def _run_until_stopped(jk, seconds):
+    async def scenario():
+        task = asyncio.ensure_future(jk.asy_connect_and_scrape())
+        end = time() + seconds
+        while time() < end:
+            jk.bms_status["last_update"] = time()  # data keeps flowing
+            await asyncio.sleep(0.05)
+        jk.run = False
+        await asyncio.wait_for(task, timeout=2)
+
+    asyncio.run(scenario())
+
+
+def test_lost_settings_reply_is_requested_again(jk):
+    requests = []
+
+    async def record_request(rtype, client):
+        requests.append(rtype)
+        if rtype == "settings" and requests.count("settings") == 2:
+            jk.bms_status["settings"] = {"cell_count": 16}  # second request is answered
+        if rtype == "device_info":
+            jk.bms_status["device_info"] = {"vendor_id": "JK-B2A24S15P"}
+
+    jk.request_bt = record_request
+    _run_until_stopped(jk, 0.5)
+
+    assert requests[:2] == ["settings", "device_info"]  # initial requests
+    assert requests.count("settings") == 2  # lost reply requested again, then answered
+    assert requests.count("device_info") == 1
+
+
+def test_no_requests_repeated_when_replies_arrive(jk):
+    requests = []
+
+    async def record_request(rtype, client):
+        requests.append(rtype)
+        jk.bms_status[rtype] = {}
+
+    jk.request_bt = record_request
+    _run_until_stopped(jk, 0.5)
+
+    assert requests == ["settings", "device_info"]
+
+
+def test_reconnect_uses_device_known_to_bluez(jk, monkeypatch):
+    known_device = types.SimpleNamespace(address=MAC, details={"path": "/org/bluez/hci0/dev_C8_47_80_00_00_01"})  # like a BLEDevice
+
+    async def fake_get_device(address):
+        assert address == MAC
+        return known_device
+
+    monkeypatch.setattr(jkbms_brn, "get_device", fake_get_device)
+    jk.bms_status["last_update"] = time() - 60
+
+    asyncio.run(asyncio.wait_for(jk.asy_connect_and_scrape(), timeout=5))
+
+    assert FakeBleakClient.instances[-1].address is known_device
+
+
+def test_unknown_device_falls_back_to_address(jk, monkeypatch):
+    async def fake_get_device(address):
+        return None
+
+    monkeypatch.setattr(jkbms_brn, "get_device", fake_get_device)
+    jk.bms_status["last_update"] = time() - 60
+
+    asyncio.run(asyncio.wait_for(jk.asy_connect_and_scrape(), timeout=5))
+
+    assert FakeBleakClient.instances[-1].address == MAC

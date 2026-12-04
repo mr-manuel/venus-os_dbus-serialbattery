@@ -80,6 +80,17 @@ def clock(monkeypatch):
 
 
 @pytest.fixture
+def no_hold(monkeypatch):
+    """Minimum hold time: data older than 15 s is stale."""
+    monkeypatch.setattr(jkbms_ble, "BLUETOOTH_HOLD_LAST_VALUES_SECONDS", 15, raising=False)
+
+
+@pytest.fixture
+def hold_60(monkeypatch):
+    monkeypatch.setattr(jkbms_ble, "BLUETOOTH_HOLD_LAST_VALUES_SECONDS", 60, raising=False)
+
+
+@pytest.fixture
 def popen_calls(monkeypatch):
     calls = []
 
@@ -121,7 +132,7 @@ def test_fresh_data_is_published(clock, popen_calls):
     assert bms.voltage == 13.2
 
 
-def test_stale_data_is_never_published_as_fresh(clock, popen_calls):
+def test_stale_data_is_never_published_as_fresh(clock, popen_calls, no_hold):
     """Before the fix, stale data was only rejected when its age was an exact multiple of 15 s."""
     status = _status(last_update=clock.now)
     bms = _make_bms(status)
@@ -138,7 +149,7 @@ def test_stale_data_is_never_published_as_fresh(clock, popen_calls):
     assert not any(results)
 
 
-def test_stale_data_log_is_rate_limited(clock, popen_calls):
+def test_stale_data_log_is_rate_limited(clock, popen_calls, no_hold):
     status = _status(last_update=clock.now - 15)
     bms = _make_bms(status)
 
@@ -150,7 +161,7 @@ def test_stale_data_log_is_rate_limited(clock, popen_calls):
     assert len(popen_calls) == 2
 
 
-def test_recovers_when_data_is_fresh_again(clock, popen_calls):
+def test_recovers_when_data_is_fresh_again(clock, popen_calls, no_hold):
     status = _status(last_update=clock.now - 20)
     bms = _make_bms(status)
 
@@ -158,3 +169,42 @@ def test_recovers_when_data_is_fresh_again(clock, popen_calls):
 
     status["last_update"] = clock.now
     assert bms.refresh_data() is True
+
+
+def test_short_disconnect_holds_last_values(clock, popen_calls, hold_60):
+    status = _status(last_update=clock.now)
+    bms = _make_bms(status)
+    assert bms.refresh_data() is True
+    voltage = bms.voltage
+
+    # no data for 59 s: the last values are still published
+    for _ in range(59):
+        clock.now += 1
+        assert bms.refresh_data() is True
+    assert bms.voltage == voltage
+    assert popen_calls == []  # no "connection interrupted" diagnostics while holding
+
+
+def test_values_are_dropped_after_hold_time(clock, popen_calls, hold_60):
+    status = _status(last_update=clock.now)
+    bms = _make_bms(status)
+
+    clock.now += 60
+    assert bms.refresh_data() is False
+    clock.now += 30
+    assert bms.refresh_data() is False
+
+
+def test_fresh_data_after_short_disconnect(clock, popen_calls, hold_60):
+    status = _status(last_update=clock.now)
+    bms = _make_bms(status)
+
+    clock.now += 40
+    assert bms.refresh_data() is True
+    assert bms.holding_last_values is True
+
+    status["last_update"] = clock.now
+    status["cell_info"]["total_voltage"] = 13.4
+    assert bms.refresh_data() is True
+    assert bms.holding_last_values is False
+    assert bms.voltage == 13.4

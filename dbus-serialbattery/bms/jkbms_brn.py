@@ -7,6 +7,12 @@
 
 from struct import unpack_from, calcsize
 from bleak import BleakScanner, BleakClient, exc
+
+try:
+    # looks up a device in the BlueZ object cache without scanning
+    from bleak_retry_connector import get_device
+except ImportError:
+    get_device = None
 from time import sleep, time
 import asyncio
 import os
@@ -39,6 +45,8 @@ DISCONNECT_TIMEOUT_S = 10
 CONNECT_TIMEOUT_S = 60
 # exit the driver for a clean restart, if this many connections in a row delivered no data at all
 MAX_CONNECTIONS_WITHOUT_DATA = 3
+# request settings or device info again, if no reply was received within this many seconds
+REQUEST_RETRY_S = 5
 CHAR_HANDLE = "0000ffe1-0000-1000-8000-00805f9b34fb"
 CHAR_HANDLE_FAILOVER = 4
 MODEL_NBR_UUID = "00002a24-0000-1000-8000-00805f9b34fb"
@@ -470,7 +478,7 @@ class Jkbms_Brn:
         logger.debug("--> asy_connect_and_scrape(): connect and scrape on address: " + self.address)
         self.run = True
         while self.run and self.main_thread.is_alive():  # autoreconnect
-            self.bt_client = BleakClient(self.address)
+            self.bt_client = BleakClient(await self.get_ble_device())
             logger.debug("--> asy_connect_and_scrape(): btloop")
 
             try:
@@ -502,10 +510,22 @@ class Jkbms_Brn:
                 await self.request_bt("device_info", self.bt_client)
 
                 connected_at = time()
+                request_retry_at = connected_at + REQUEST_RETRY_S
                 while self.bt_client.is_connected and self.run and self.main_thread.is_alive():
                     if self.trigger_soc_reset:
                         self.trigger_soc_reset = False
                         await self.reset_soc_jk(self.bt_client)
+
+                    # Settings and device info are requested once per connection. On a weak link a
+                    # reply can get lost, which made the driver start fail with "Settings MISSING".
+                    if time() >= request_retry_at:
+                        request_retry_at = time() + REQUEST_RETRY_S
+                        for rtype in ("settings", "device_info"):
+                            if rtype not in self.bms_status:
+                                logger.info(f"|- No {rtype.replace('_', ' ')} received yet, requesting it again")
+                                self.waiting_for_response = ""
+                                await self.request_bt(rtype, self.bt_client)
+                                break
 
                     # The BMS can stop sending notifications while BlueZ still reports the link as
                     # connected. Without this check the loop never notices and the driver only
@@ -572,6 +592,24 @@ class Jkbms_Brn:
                 if self.bt_reset is not None:
                     self.bt_reset()
                 sleep(2)
+
+    async def get_ble_device(self):
+        """
+        Get the device to connect to.
+
+        A device BlueZ still knows (e.g. right after a short disconnect) is used directly, so the
+        reconnect does not need a scan, which takes up to the bleak scan timeout. Otherwise the
+        address is returned and bleak scans for the device as before.
+        """
+        if get_device is not None:
+            try:
+                device = await asyncio.wait_for(get_device(self.address), timeout=5)
+                if device is not None:
+                    logger.debug(f"|- Using device known to BlueZ: {device.details.get('path')}")
+                    return device
+            except Exception as e:
+                logger.debug(f"|- Could not get device from BlueZ: {repr(e)}")
+        return self.address
 
     def exit_if_reconnects_get_no_data(self):
         """
