@@ -29,6 +29,7 @@ class Jkbms_Ble(Battery):
         self.jk = Jkbms_Brn(address, lambda: self.reset_bluetooth())
         self.unique_identifier_tmp = ""
         self.history.exclude_values_to_calculate = ["charge_cycles"]
+        self.last_stale_data_log = 0
 
         logger.info("Init of Jkbms_Ble at " + address)
 
@@ -165,7 +166,16 @@ class Jkbms_Ble(Battery):
                 return False
 
             last_update = int(time() - st["last_update"])
-            if last_update >= 15 and last_update % 15 == 0:
+
+            # Data older than 15 s is stale and must never be published as fresh. Only the
+            # logging and the checks below are rate limited to once every 15 s. Before, stale
+            # data was only rejected when the age was an exact multiple of 15 s, so all other
+            # polls published old values as good and could even reset the error counter.
+            if last_update >= 15 and time() - self.last_stale_data_log < 15:
+                return False
+
+            if last_update >= 15:
+                self.last_stale_data_log = time()
                 logger.info(f"Jkbms_Ble: Bluetooth connection interrupted. Got no fresh data since {last_update} s.")
 
                 # show Bluetooth signal strength (RSSI)
