@@ -239,6 +239,12 @@ class Jkbms_Brn:
                     o[translation[0][i]] = [None] * translation[0][i + 1]
                 else:
                     o[translation[0][i]] = {}
+            elif len(translation[0]) == i + 2 and isinstance(translation[0][i + 1], int) and len(o[translation[0][i]]) < translation[0][i + 1]:
+                # The array length comes from the translation table, which changes between frames
+                # (24S/32S table, adapted to the cell count by the settings frame). bms_status is
+                # kept across reconnects, so an existing list can be shorter than the table now
+                # in use. Grow it, else every frame raises IndexError and no data is decoded.
+                o[translation[0][i]].extend([None] * (translation[0][i + 1] - len(o[translation[0][i]])))
 
             self.translate(fb, translation, o[translation[0][i]], f32s=f32s, i=i + 1)
 

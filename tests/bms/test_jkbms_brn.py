@@ -92,6 +92,22 @@ def test_keeps_connection_while_data_arrives(jk):
     asyncio.run(scenario())
 
 
+def test_translate_grows_existing_array_after_reconnect(jk):
+    """A voltages list left from an earlier session (adapted to 16 cells) must not make
+    decoding fail when the table now in use has 32 entries (IndexError seen after a reconnect)."""
+    fb = bytearray(300)
+    for c in range(32):
+        fb[6 + c * 2 : 8 + c * 2] = (3300 + c).to_bytes(2, "little")
+    jk.bms_status["cell_info"] = {"voltages": [None] * 16}
+
+    jk.translate(fb, [["cell_info", "voltages", 32], 6, "<H", 0.001], jk.bms_status)
+
+    voltages = jk.bms_status["cell_info"]["voltages"]
+    assert len(voltages) == 32
+    assert voltages[0] == pytest.approx(3.300)
+    assert voltages[31] == pytest.approx(3.331)
+
+
 def test_hanging_disconnect_does_not_block_reconnect(jk):
     FakeBleakClient.disconnect_hangs = True
 
