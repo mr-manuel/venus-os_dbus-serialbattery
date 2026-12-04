@@ -118,6 +118,16 @@ def test_client_is_closed_after_the_bms_dropped_the_link(jk):
     assert client._backend._bus.disconnect_calls == 1
 
 
+def test_closed_client_is_garbage_collected(jk, monkeypatch):
+    """dbus-fast releases the socket of a closed D-Bus connection only when the object is garbage collected."""
+    collected = []
+    monkeypatch.setattr(jkbms_brn.gc, "collect", lambda: collected.append(True))
+
+    run_in_thread(jk.connect_and_scrape)
+
+    assert collected
+
+
 def test_client_dbus_connection_is_closed_when_disconnect_fails(jk):
     FakeBleakClient.disconnect_error = RuntimeError("BlueZ did not answer")
 
