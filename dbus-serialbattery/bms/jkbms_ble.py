@@ -18,6 +18,12 @@ import sys
 # import asyncio
 
 
+# maximum time to wait for the first BLE connection when the driver starts
+CONNECT_WAIT_S = 75
+# maximum time to wait for settings, cell info and device info after the connection is up
+DATA_WAIT_S = 30
+
+
 class Jkbms_Ble(Battery):
     BATTERYTYPE = "JKBMS BLE"
     resetting = False
@@ -52,20 +58,25 @@ class Jkbms_Ble(Battery):
             if result:
                 # start scraping
                 self.jk.start_scraping()
-                tries = 0
 
-                # wait for self.jk.bt_client.is_connected to be True
-                while not getattr(self.jk.bt_client, "is_connected", False) and getattr(self.jk, "run", True):
+                # wait for self.jk.bt_client.is_connected to be True, but not forever:
+                # a connection attempt that never returns would block the driver start
+                deadline = time() + CONNECT_WAIT_S
+                while not getattr(self.jk.bt_client, "is_connected", False) and getattr(self.jk, "run", True) and time() < deadline:
                     sleep(1)
 
-                while self.jk.get_status() is None and tries < 10:
+                # wait for settings, cell info and device info. get_status() already returns data when
+                # settings and cell info arrived, but device info is requested only after the settings
+                # reply and is needed below. The wait starts when the link is up, before notifications
+                # are set up and the requests are answered, which takes several seconds on a weak link.
+                deadline = time() + DATA_WAIT_S
+                while (self.jk.get_status() is None or "device_info" not in self.jk.bms_status) and time() < deadline:
                     sleep(1)
-                    tries += 1
 
                 # load initial data, from here on get_status has valid values to be served to the dbus
                 status = self.jk.get_status()
 
-                if status is None:
+                if status is None or "device_info" not in self.jk.bms_status:
                     if "device_info" not in self.jk.bms_status:
                         logger.info("   |- Device info MISSING")
 
