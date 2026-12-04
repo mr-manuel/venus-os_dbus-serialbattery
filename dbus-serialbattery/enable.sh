@@ -289,29 +289,22 @@ if [ "$bluetooth_length" -gt 0 ]; then
         chmod 755 "/service/dbus-blebattery.$1/log/run"
 
         {
+            # exec python so supervise signals it directly. Trapping TERM and waiting on a
+            # background child made 'wait' return immediately on the signal, so the shell exited
+            # while python was still running: supervise started a second driver for the same
+            # battery and the old one was left orphaned.
             echo "#!/bin/sh"
+            echo "exec 2>&1"
             echo
-            echo "# Forward signals to the child process"
-            echo "trap 'kill -TERM \$PID' TERM INT"
-            echo
-            # close all open connections, else the driver can't connect
-            echo "bluetoothctl disconnect $3 > /dev/null 2>&1"
+            # close all open connections, else the driver can't connect.
+            # Limited to 10 s, since bluetoothctl can hang when bluetoothd is not responding.
+            echo "bluetoothctl disconnect $3 > /dev/null 2>&1 &"
+            echo "BTPID=\$!"
+            echo "( sleep 10; kill \$BTPID 2> /dev/null ) &"
+            echo "wait \$BTPID"
             echo
             echo "# Start the main process"
-            echo "exec 2>&1"
-            echo "python /data/apps/dbus-serialbattery/dbus-serialbattery.py $2 $3 &"
-            echo
-            echo "# Capture the PID of the child process"
-            echo "PID=\$!"
-            echo
-            echo "# Wait for the child process to exit"
-            echo "wait \$PID"
-            echo
-            echo "# Capture the exit status"
-            echo "EXIT_STATUS=\$?"
-            echo
-            echo "# Exit with the same status"
-            echo "exit \$EXIT_STATUS"
+            echo "exec python /data/apps/dbus-serialbattery/dbus-serialbattery.py $2 $3"
         } > "/service/dbus-blebattery.$1/run"
         chmod 755 "/service/dbus-blebattery.$1/run"
     }
