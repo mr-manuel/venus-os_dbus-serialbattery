@@ -91,6 +91,7 @@
 * Changed: HLPDATA BMS - Fixed wrong charge/discharge fet assignment @mr-manuel
 * Changed: Improved BMS Cable Alarm Logic. Fixes https://github.com/mr-manuel/venus-os_dbus-serialbattery/issues/309 by @mr-manuel
 * Changed: JK Inverter BMS - Fixed serial number length by @mr-manuel
+* Changed: JKBMS BLE - Close all D-Bus connections when reconnecting. Every reconnect left two D-Bus connections open: one received every BlueZ signal but was never read, so after a few hours the D-Bus daemon reached its 128 MB queue limit and logged every dropped signal to the console, which slowed down the whole system bus. The other kept a BlueZ notification registration, so every notification arrived twice after a reconnect by @jonas-aleknavicius
 * Changed: JKBMS BLE - Fix initialization handshake order to request settings before device info with https://github.com/mr-manuel/venus-os_dbus-serialbattery/pull/524 by @thatisfree
 * Changed: JKBMS BLE - Fixed negative temperature display. Fixes https://github.com/mr-manuel/venus-os_dbus-serialbattery/issues/369 by @mr-manuel
 * Changed: JKBMS CAN - Correct calculation of arbitration_id for device_address > 0. Fixes https://github.com/mr-manuel/venus-os_dbus-serialbattery/issues/288 with https://github.com/mr-manuel/venus-os_dbus-serialbattery/pull/306 by @Hooorny

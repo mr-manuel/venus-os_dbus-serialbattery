@@ -9,6 +9,7 @@ from struct import unpack_from, calcsize
 from bleak import BleakScanner, BleakClient, exc
 from time import sleep, time
 import asyncio
+import gc
 import threading
 import sys
 
@@ -154,6 +155,8 @@ class Jkbms_Brn:
     def __init__(self, addr, reset_bt_callback=None):
         self.address = addr
         self.bt_thread = None
+        # event loop shared by all connection threads, see connect_and_scrape()
+        self.bt_loop = None
         self.bt_thread_monitor = threading.Thread(target=self.monitor_scraping, name="Thread-JKBMS-Monitor")
         self.bt_reset = reset_bt_callback
         self.should_be_scraping = False
@@ -447,7 +450,51 @@ class Jkbms_Brn:
             return None
 
     def connect_and_scrape(self):
-        asyncio.run(self.asy_connect_and_scrape())
+        # Run every connection on the same event loop. bleak keeps one BlueZ manager per event loop,
+        # with its own D-Bus connection that receives every BlueZ signal, and does not close that
+        # connection when the loop is closed. With asyncio.run() each reconnect created a new loop and
+        # left the old connection open with nobody reading it. The D-Bus daemon queued all BlueZ
+        # signals for it until its limit (128 MB) and then logged every dropped signal to the console,
+        # which slowed down the whole system bus.
+        if self.bt_loop is None:
+            self.bt_loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(self.bt_loop)
+        self.bt_loop.run_until_complete(self.asy_connect_and_scrape())
+
+    async def close_bt_client(self):
+        """
+        Disconnect the BLE client and close its D-Bus connection.
+
+        bleak closes the client's D-Bus connection only in disconnect(), also when the device is already
+        disconnected. Skipping disconnect() after the BMS dropped the link left that connection open, so
+        BlueZ kept its notification registration and delivered every notification twice after the next
+        connect.
+        """
+        try:
+            await self.bt_client.disconnect()
+            logger.info("BLE client disconnected")
+        except Exception:
+            (
+                exception_type,
+                exception_object,
+                exception_traceback,
+            ) = sys.exc_info()
+            file = exception_traceback.tb_frame.f_code.co_filename
+            line = exception_traceback.tb_lineno
+            logger.info(f"Error while disconnecting BLE client {repr(exception_object)} " + f"of type {exception_type} in {file} line #{line}")
+
+            # disconnect() failed before closing the D-Bus connection, close it here
+            bus = getattr(getattr(self.bt_client, "_backend", None), "_bus", None)
+            if bus is not None:
+                try:
+                    bus.disconnect()
+                except Exception as e:
+                    logger.debug(f"Error while closing the D-Bus connection of the BLE client: {repr(e)}")
+
+        # dbus-fast keeps the socket of a closed D-Bus connection open until the garbage collector
+        # frees the connection object, which can take very long. Free it now, so that every reconnect
+        # does not leave a file descriptor behind.
+        gc.collect()
 
     # self.bt_thread
     async def asy_connect_and_scrape(self):
@@ -506,19 +553,8 @@ class Jkbms_Brn:
 
             finally:
                 self.run = False
-                if self.bt_client.is_connected:
-                    try:
-                        await self.bt_client.disconnect()
-                        logger.info("BLE client disconnected")
-                    except Exception:
-                        (
-                            exception_type,
-                            exception_object,
-                            exception_traceback,
-                        ) = sys.exc_info()
-                        file = exception_traceback.tb_frame.f_code.co_filename
-                        line = exception_traceback.tb_lineno
-                        logger.info(f"Error while disconnecting BLE client {repr(exception_object)} " + f"of type {exception_type} in {file} line #{line}")
+                # also when no longer connected, else the client's D-Bus connection stays open
+                await self.close_bt_client()
 
         logger.debug("--> asy_connect_and_scrape(): Exit")
 
