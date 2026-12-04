@@ -121,6 +121,69 @@ count_for_loops = 5
 delayed_loop_count = 0
 
 
+def poll_batteries(loop, battery: dict, helper: dict, first_key, from_timer: bool = False) -> bool:
+    """
+    Polls the battery for data and updates it on the dbus.
+    Calls `publish_battery` from DbusHelper for each battery instance which
+    then calls `refresh_data` from the battery instance to update the data.
+
+    :param loop: The main event loop
+    :param battery: The battery objects by address
+    :param helper: The DbusHelper objects by address
+    :param first_key: Address of the first battery, which holds the poll interval
+    :param from_timer: True, if called by the GLib polling timer
+    :return: True to keep the polling timer, False if it was replaced by a timer with a new interval
+    """
+    global delayed_loop_count
+
+    # count execution time in milliseconds
+    start = datetime.now()
+
+    for key_address in battery:
+        helper[key_address].publish_battery(loop)
+
+    runtime = (datetime.now() - start).total_seconds()
+
+    # Use the sum of individual refresh_data times (serial I/O + calc) for
+    # interval decisions, not the full runtime which includes dbus overhead.
+    # Dbus write time is unpredictable (reentrancy from incoming requests)
+    # and should not cause the poll interval to increase silently.
+    refresh_runtime = sum(getattr(battery[k], "last_refresh_duration", 0) for k in battery)
+    logger.debug(f"Polling data took {runtime:.3f} seconds (refresh: {refresh_runtime:.3f})")
+
+    # check if polling took too long and adjust poll interval, but only after 5 loops
+    # since the first polls are always slower
+    if refresh_runtime > battery[first_key].poll_interval / 1000:
+        delayed_loop_count += 1
+        if delayed_loop_count > 1:
+            remaining = count_for_loops - delayed_loop_count
+            logger.warning(f"Polling took {runtime:.3f}s (refresh {refresh_runtime:.3f}s). Increase in {remaining} cycles.")
+    else:
+        delayed_loop_count = 0
+
+    if delayed_loop_count >= count_for_loops:
+        # round up to the next half second
+        new_poll_interval = math.ceil((runtime + 0.05) * 2) / 2 * 1000
+
+        # limit max poll interval to 60 seconds
+        if new_poll_interval > 60000:
+            new_poll_interval = 60000
+
+        old_poll_interval = battery[first_key].poll_interval
+        battery[first_key].poll_interval = new_poll_interval
+        logger.warning(f"Polling took too long for the last {count_for_loops} cycles. Set to {new_poll_interval/1000:.3f} s")
+
+        delayed_loop_count = 0
+
+        # A GLib timer keeps the interval it was created with, so changing poll_interval alone
+        # had no effect. Start a timer with the new interval and remove the current one.
+        if from_timer and new_poll_interval != old_poll_interval:
+            GLib.timeout_add(int(new_poll_interval), lambda: poll_batteries(loop, battery, helper, first_key, from_timer=True))
+            return False
+
+    return True
+
+
 def main():
     global expected_bms_types, supported_bms_types
 
@@ -165,62 +228,13 @@ def main():
 
     def poll_battery(loop, from_timer: bool = False) -> bool:
         """
-        Polls the battery for data and updates it on the dbus.
-        Calls `publish_battery` from DbusHelper for each battery instance which
-        then calls `refresh_data` from the battery instance to update the data.
+        Polls the battery for data and updates it on the dbus, see poll_batteries().
 
         :param loop: The main event loop
         :param from_timer: True, if called by the GLib polling timer
         :return: True to keep the polling timer, False if it was replaced by a timer with a new interval
         """
-        global delayed_loop_count
-
-        # count execution time in milliseconds
-        start = datetime.now()
-
-        for key_address in battery:
-            helper[key_address].publish_battery(loop)
-
-        runtime = (datetime.now() - start).total_seconds()
-
-        # Use the sum of individual refresh_data times (serial I/O + calc) for
-        # interval decisions, not the full runtime which includes dbus overhead.
-        # Dbus write time is unpredictable (reentrancy from incoming requests)
-        # and should not cause the poll interval to increase silently.
-        refresh_runtime = sum(getattr(battery[k], "last_refresh_duration", 0) for k in battery)
-        logger.debug(f"Polling data took {runtime:.3f} seconds (refresh: {refresh_runtime:.3f})")
-
-        # check if polling took too long and adjust poll interval, but only after 5 loops
-        # since the first polls are always slower
-        if refresh_runtime > battery[first_key].poll_interval / 1000:
-            delayed_loop_count += 1
-            if delayed_loop_count > 1:
-                remaining = count_for_loops - delayed_loop_count
-                logger.warning(f"Polling took {runtime:.3f}s (refresh {refresh_runtime:.3f}s). Increase in {remaining} cycles.")
-        else:
-            delayed_loop_count = 0
-
-        if delayed_loop_count >= count_for_loops:
-            # round up to the next half second
-            new_poll_interval = math.ceil((runtime + 0.05) * 2) / 2 * 1000
-
-            # limit max poll interval to 60 seconds
-            if new_poll_interval > 60000:
-                new_poll_interval = 60000
-
-            old_poll_interval = battery[first_key].poll_interval
-            battery[first_key].poll_interval = new_poll_interval
-            logger.warning(f"Polling took too long for the last {count_for_loops} cycles. Set to {new_poll_interval/1000:.3f} s")
-
-            delayed_loop_count = 0
-
-            # A GLib timer keeps the interval it was created with, so changing poll_interval alone
-            # had no effect. Start a timer with the new interval and remove the current one.
-            if from_timer and new_poll_interval != old_poll_interval:
-                GLib.timeout_add(int(new_poll_interval), lambda: poll_battery(loop, from_timer=True))
-                return False
-
-        return True
+        return poll_batteries(loop, battery, helper, first_key, from_timer=from_timer)
 
     def health_check_battery(loop) -> bool:
         """
