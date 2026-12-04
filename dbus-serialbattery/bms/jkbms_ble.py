@@ -11,7 +11,7 @@ from utils import logger, AUTO_RESET_SOC, BLUETOOTH_FORCE_RESET_BLE_STACK, BLUET
 from utils_ble import restart_ble_hardware_and_bluez_driver
 from time import sleep, time
 from bms.jkbms_brn import Jkbms_Brn
-import os
+import subprocess
 import sys
 
 # from bleak import BleakScanner, BleakError
@@ -169,11 +169,20 @@ class Jkbms_Ble(Battery):
                 logger.info(f"Jkbms_Ble: Bluetooth connection interrupted. Got no fresh data since {last_update} s.")
 
                 # show Bluetooth signal strength (RSSI)
-                bluetoothctl_info = os.popen(
-                    "bluetoothctl info " + self.address + ' | grep -i -E "device|name|alias|pair|trusted|blocked|connected|rssi|power"'
-                )
-                logger.info(bluetoothctl_info.read())
-                bluetoothctl_info.close()
+                # This runs on the GLib main loop, so it must not block: if bluetoothd hangs,
+                # an untimed call stalls the whole driver (observed ~120 s per poll).
+                # Run bluetoothctl without a shell so the timeout really kills it.
+                try:
+                    bluetoothctl_info = subprocess.run(
+                        ["bluetoothctl", "info", self.address],
+                        capture_output=True,
+                        text=True,
+                        timeout=5,
+                    )
+                    keywords = ("device", "name", "alias", "pair", "trusted", "blocked", "connected", "rssi", "power")
+                    logger.info("\n".join(line for line in bluetoothctl_info.stdout.splitlines() if any(k in line.lower() for k in keywords)))
+                except subprocess.TimeoutExpired:
+                    logger.info("bluetoothctl info timed out after 5 s, bluetoothd is not responding")
 
                 # if the thread is still alive but data too old there is something
                 # wrong with the bt-connection; restart whole stack

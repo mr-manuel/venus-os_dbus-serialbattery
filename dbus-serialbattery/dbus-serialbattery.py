@@ -157,7 +157,14 @@ def main():
             pass
 
         logger.info(f"Stopped dbus-serialbattery with exit code {code}")
-        sys.exit(code)
+
+        # Use os._exit() instead of sys.exit(): sys.exit() makes the interpreter join all
+        # non-daemon threads (e.g. the BLE scrape thread), which can block forever on a
+        # BlueZ D-Bus call that never returns. The process then stays alive, keeps its
+        # D-Bus name and answers nothing, and the supervisor never restarts it.
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(code)
 
     # Register the signal handler
     signal.signal(signal.SIGINT, exit_driver)
@@ -682,6 +689,12 @@ def main():
         mainloop.run()
     except KeyboardInterrupt:
         pass
+
+    # The main loop only returns when it was quit, e.g. after "Battery did not recover" in
+    # dbushelper.py. Exit explicitly so the BLE threads are stopped and the supervisor
+    # restarts the driver, instead of hanging in interpreter shutdown.
+    logger.info("Main loop stopped")
+    exit_driver(None, None, 1)
 
 
 if __name__ == "__main__":

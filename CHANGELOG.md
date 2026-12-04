@@ -59,6 +59,7 @@
 * Changed: Decoupled SOC Reset after x days from the need that the battery has to switch to bulk charge, thus after every x days are passed by there will be a bulk charge / top balancing by @lex2k0
 * Changed: Default ProductName now includes the BMS unique identifier and the serial-port basename (e.g. `SerialBattery BB02 @ ttyUSB0 (JKBMS PB Model)`) so the GUI label tracks the current port across USB renumbering; the default CustomName is left empty so it acts as a pure user-override slot. Applies to any BMS class that does not override `custom_name()` / `product_name()` by @hsteinhaus
 * Changed: Disabled BMS SOC alerts if `SOC_CALCULATION` is enabled. Fixes https://github.com/mr-manuel/venus-os_dbus-serialbattery/issues/377 by @mr-manuel
+* Changed: Driver exit - The driver now really exits after the main loop stops (e.g. `Battery did not recover`) or on a stop signal, instead of hanging while joining the BLE threads. A hung driver kept its D-Bus service registered but answered nothing, so it was never restarted by @jonas-aleknavicius
 * Changed: Driver internals - Renamed callback variables/functions and added a better description by @mr-manuel
 * Changed: EG4-LL BMS - Added BMS configuration polling on startup to load cell/pack voltage, temperature, current, and SOC alarm thresholds from the BMS by @tuxntoast
 * Changed: EG4-LL BMS - Added CRC-16 checksum validation for all BMS reply frames by @tuxntoast
@@ -72,6 +73,7 @@
 * Changed: EG4-LL BMS - Improved startup log clarity by suppressing expected CH341 serial errors and retry messages to DEBUG level during the connection settling window by @tuxntoast
 * Changed: EG4-LL BMS - Improved USB-RS485 (CH341) connection reliability on startup by keeping the serial port open between retry attempts, adding a 60-second connection timeout loop, and disabling DTR/RTS hardware flow control to prevent adapter resets by @tuxntoast
 * Changed: enable.sh - Skip the unconditional kill cycle when invoked from `rc.local` with `--boot`, preventing a ~30 s outage at boot that broke downstream consumers like `dbus-aggregate-batteries` which poll dbus once at startup by @hsteinhaus
+* Changed: enable.sh - The generated `dbus-blebattery` run script now `exec`s the driver so supervise signals it directly; previously a restart could leave the old driver running orphaned next to the new one by @jonas-aleknavicius
 * Changed: Exit behavior for excluded devices to behave like Victron services by @mr-manuel
 * Changed: Felicity BMS: derive real cell_count and filter 0x7FFF temp sentinel with https://github.com/mr-manuel/venus-os_dbus-serialbattery/pull/484 from @talas9
 * Changed: Fix dbus connection leak which fixes problems on systems which multiple batteries with https://github.com/mr-manuel/venus-os_dbus-serialbattery/pull/402 by @cgoudie
@@ -93,6 +95,7 @@
 * Changed: JK Inverter BMS - Fixed serial number length by @mr-manuel
 * Changed: JKBMS BLE - Fix initialization handshake order to request settings before device info with https://github.com/mr-manuel/venus-os_dbus-serialbattery/pull/524 by @thatisfree
 * Changed: JKBMS BLE - Fixed negative temperature display. Fixes https://github.com/mr-manuel/venus-os_dbus-serialbattery/issues/369 by @mr-manuel
+* Changed: JKBMS BLE - `bluetoothctl info` (logged when the connection is interrupted) now times out after 5 s instead of blocking the main loop for minutes when bluetoothd hangs by @jonas-aleknavicius
 * Changed: JKBMS CAN - Correct calculation of arbitration_id for device_address > 0. Fixes https://github.com/mr-manuel/venus-os_dbus-serialbattery/issues/288 with https://github.com/mr-manuel/venus-os_dbus-serialbattery/pull/306 by @Hooorny
 * Changed: JKBMS PB - Auto-recover the shared RS485 port when the driver gets stuck after a USB re-plug or a persistent dead-bus: after 8 consecutive failed reads the fd is closed and reopened on next access by @hsteinhaus
 * Changed: JKBMS PB - Older hardware versions support dedicated heating values with latest firmware with https://github.com/mr-manuel/venus-os_dbus-serialbattery/pull/459 by @phreaker0
