@@ -34,6 +34,8 @@ CELL_INFO_REFRESH_S = 0
 NO_DATA_RECONNECT_S = 20
 # maximum time to wait for BlueZ to confirm a disconnect
 DISCONNECT_TIMEOUT_S = 10
+# maximum time for a whole connection attempt (device lookup/scan and connect)
+CONNECT_TIMEOUT_S = 60
 CHAR_HANDLE = "0000ffe1-0000-1000-8000-00805f9b34fb"
 CHAR_HANDLE_FAILOVER = 4
 MODEL_NBR_UUID = "00002a24-0000-1000-8000-00805f9b34fb"
@@ -469,7 +471,9 @@ class Jkbms_Brn:
 
             try:
                 logger.info("|- Try to connect to Jkbms_Ble at " + self.address)
-                await self.bt_client.connect()  # default timeout 10s
+                # bleak's own timeout does not cover every BlueZ D-Bus call made while connecting,
+                # so a BlueZ that stops answering would block this thread (and every reconnect) forever
+                await asyncio.wait_for(self.bt_client.connect(), timeout=CONNECT_TIMEOUT_S)
                 logger.info("|- Device connected, check if it's really a JKBMS")
 
                 # TODO: Sometimes settings data are received and sometimes not. Did not found yet found why.

@@ -24,6 +24,7 @@ class FakeBleakClient:
 
     instances = []
     disconnect_hangs = False
+    connect_hangs = False
 
     def __init__(self, address, *args, **kwargs):
         self.address = address
@@ -32,6 +33,8 @@ class FakeBleakClient:
         FakeBleakClient.instances.append(self)
 
     async def connect(self, *args, **kwargs):
+        if FakeBleakClient.connect_hangs:
+            await asyncio.Event().wait()  # never returns, like a BlueZ call that gets no reply
         self.is_connected = True
 
     async def start_notify(self, *args, **kwargs):
@@ -51,9 +54,11 @@ class FakeBleakClient:
 def jk(monkeypatch):
     FakeBleakClient.instances = []
     FakeBleakClient.disconnect_hangs = False
+    FakeBleakClient.connect_hangs = False
     monkeypatch.setattr(jkbms_brn, "BleakClient", FakeBleakClient)
     monkeypatch.setattr(jkbms_brn, "NO_DATA_RECONNECT_S", 0.3, raising=False)
     monkeypatch.setattr(jkbms_brn, "DISCONNECT_TIMEOUT_S", 0.2, raising=False)
+    monkeypatch.setattr(jkbms_brn, "CONNECT_TIMEOUT_S", 0.2, raising=False)
 
     jk = Jkbms_Brn(MAC)
     jk.bms_status = {}  # class attribute by default, keep tests independent
@@ -106,6 +111,14 @@ def test_translate_grows_existing_array_after_reconnect(jk):
     assert len(voltages) == 32
     assert voltages[0] == pytest.approx(3.300)
     assert voltages[31] == pytest.approx(3.331)
+
+
+def test_hanging_connect_does_not_block_reconnect(jk):
+    FakeBleakClient.connect_hangs = True
+
+    asyncio.run(asyncio.wait_for(jk.asy_connect_and_scrape(), timeout=5))
+
+    assert jk.run is False
 
 
 def test_hanging_disconnect_does_not_block_reconnect(jk):
