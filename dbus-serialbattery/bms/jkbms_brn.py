@@ -7,8 +7,15 @@
 
 from struct import unpack_from, calcsize
 from bleak import BleakScanner, BleakClient, exc
+
+try:
+    # looks up a device in the BlueZ object cache without scanning
+    from bleak_retry_connector import get_device
+except ImportError:
+    get_device = None
 from time import sleep, time
 import asyncio
+import os
 import threading
 import sys
 
@@ -30,6 +37,18 @@ else:
 
 # zero means parse all incoming data (every second)
 CELL_INFO_REFRESH_S = 0
+# reconnect, if no frame was received for this many seconds while BlueZ still reports the link as connected
+NO_DATA_RECONNECT_S = 20
+# maximum time to wait for BlueZ to confirm a disconnect
+DISCONNECT_TIMEOUT_S = 10
+# maximum time for a whole connection attempt (device lookup/scan and connect)
+CONNECT_TIMEOUT_S = 60
+# exit the driver for a clean restart, if this many connections in a row delivered no data at all
+MAX_CONNECTIONS_WITHOUT_DATA = 3
+# request settings or device info again, if no reply was received within this many seconds
+REQUEST_RETRY_S = 5
+# an identical notification within this time is a duplicate delivered by BlueZ, not new data
+DUPLICATE_NOTIFICATION_S = 0.01
 CHAR_HANDLE = "0000ffe1-0000-1000-8000-00805f9b34fb"
 CHAR_HANDLE_FAILOVER = 4
 MODEL_NBR_UUID = "00002a24-0000-1000-8000-00805f9b34fb"
@@ -160,6 +179,10 @@ class Jkbms_Brn:
         self.trigger_soc_reset = False
         self.bt_client = None
         self.last_status = {"device_info": False, "cell_info": False, "settings": False}
+        self.connections_without_data = 0
+        self.last_notification = b""
+        self.last_notification_time = 0
+        self.duplicate_notifications = 0
 
     async def scanForDevices(self):
         devices = await BleakScanner.discover()
@@ -235,6 +258,12 @@ class Jkbms_Brn:
                     o[translation[0][i]] = [None] * translation[0][i + 1]
                 else:
                     o[translation[0][i]] = {}
+            elif len(translation[0]) == i + 2 and isinstance(translation[0][i + 1], int) and len(o[translation[0][i]]) < translation[0][i + 1]:
+                # The array length comes from the translation table, which changes between frames
+                # (24S/32S table, adapted to the cell count by the settings frame). bms_status is
+                # kept across reconnects, so an existing list can be shorter than the table now
+                # in use. Grow it, else every frame raises IndexError and no data is decoded.
+                o[translation[0][i]].extend([None] * (translation[0][i + 1] - len(o[translation[0][i]])))
 
             self.translate(fb, translation, o[translation[0][i]], f32s=f32s, i=i + 1)
 
@@ -352,6 +381,23 @@ class Jkbms_Brn:
         capture_raw_data(self.address, "rx", data)
         logger.debug(f"--> NEW PACKAGE! length:  {len(data)}")
         logger.debug("ncallback(): " + bytearray_to_string(data))
+
+        # Safety net against duplicated notifications. BlueZ keeps the notification registration of a
+        # client for as long as that client's D-Bus connection is open. If the D-Bus connection of a
+        # previous client was left open, every notification arrives twice (or more) after a reconnect.
+        # Duplicates arrive within about 1 ms, while real chunks are at least ~15 ms apart and never
+        # identical back-to-back. Appending a chunk twice breaks every frame (CRC), so no data would be
+        # decoded at all.
+        now = time()
+        if data == self.last_notification and now - self.last_notification_time < DUPLICATE_NOTIFICATION_S:
+            self.last_notification_time = now
+            self.duplicate_notifications += 1
+            if self.duplicate_notifications in (1, 100) or self.duplicate_notifications % 1000 == 0:
+                logger.info(f"|- Ignoring duplicate Bluetooth notifications ({self.duplicate_notifications} so far)")
+            return
+        self.last_notification = bytes(data)
+        self.last_notification_time = now
+
         self.assemble_frame(data)
 
     def crc(self, arr: bytearray, length: int) -> int:
@@ -454,12 +500,14 @@ class Jkbms_Brn:
         logger.debug("--> asy_connect_and_scrape(): connect and scrape on address: " + self.address)
         self.run = True
         while self.run and self.main_thread.is_alive():  # autoreconnect
-            self.bt_client = BleakClient(self.address)
+            self.bt_client = BleakClient(await self.get_ble_device())
             logger.debug("--> asy_connect_and_scrape(): btloop")
 
             try:
                 logger.info("|- Try to connect to Jkbms_Ble at " + self.address)
-                await self.bt_client.connect()  # default timeout 10s
+                # bleak's own timeout does not cover every BlueZ D-Bus call made while connecting,
+                # so a BlueZ that stops answering would block this thread (and every reconnect) forever
+                await asyncio.wait_for(self.bt_client.connect(), timeout=CONNECT_TIMEOUT_S)
                 logger.info("|- Device connected, check if it's really a JKBMS")
 
                 # TODO: Sometimes settings data are received and sometimes not. Did not found yet found why.
@@ -483,10 +531,38 @@ class Jkbms_Brn:
 
                 await self.request_bt("device_info", self.bt_client)
 
+                connected_at = time()
+                request_retry_at = connected_at + REQUEST_RETRY_S
                 while self.bt_client.is_connected and self.run and self.main_thread.is_alive():
                     if self.trigger_soc_reset:
                         self.trigger_soc_reset = False
                         await self.reset_soc_jk(self.bt_client)
+
+                    # Settings and device info are requested once per connection. On a weak link a
+                    # reply can get lost, which made the driver start fail with "Settings MISSING".
+                    if time() >= request_retry_at:
+                        request_retry_at = time() + REQUEST_RETRY_S
+                        for rtype in ("settings", "device_info"):
+                            if rtype not in self.bms_status:
+                                logger.info(f"|- No {rtype.replace('_', ' ')} received yet, requesting it again")
+                                self.waiting_for_response = ""
+                                await self.request_bt(rtype, self.bt_client)
+                                break
+
+                    # The BMS can stop sending notifications while BlueZ still reports the link as
+                    # connected. Without this check the loop never notices and the driver only
+                    # recovers when it exits after BLOCK_ON_DISCONNECT_TIMEOUT_MINUTES.
+                    last_update = self.bms_status.get("last_update", 0)
+                    if last_update >= connected_at:
+                        self.connections_without_data = 0
+
+                    last_data = max(last_update, connected_at)
+                    if time() - last_data > NO_DATA_RECONNECT_S:
+                        if last_update < connected_at:
+                            self.connections_without_data += 1
+                        logger.info(f"|- No data received for {int(time() - last_data)} s although connected, reconnecting")
+                        break
+
                     await asyncio.sleep(0.01)
 
             except exc.BleakDeviceNotFoundError:
@@ -508,7 +584,9 @@ class Jkbms_Brn:
                 self.run = False
                 if self.bt_client.is_connected:
                     try:
-                        await self.bt_client.disconnect()
+                        # BlueZ may never answer the Disconnect call when it is in a bad state,
+                        # which would block this thread (and the reconnect) forever
+                        await asyncio.wait_for(self.bt_client.disconnect(), timeout=DISCONNECT_TIMEOUT_S)
                         logger.info("BLE client disconnected")
                     except Exception:
                         (
@@ -531,10 +609,43 @@ class Jkbms_Brn:
             logger.debug("scraping thread started -> main thread id: " + str(self.main_thread.ident) + " scraping thread: " + str(self.bt_thread.ident))
             self.bt_thread.join()
             if self.should_be_scraping is True:
+                self.exit_if_reconnects_get_no_data()
                 logger.debug("scraping thread ended: reseting bluetooth and restarting")
                 if self.bt_reset is not None:
                     self.bt_reset()
                 sleep(2)
+
+    async def get_ble_device(self):
+        """
+        Get the device to connect to.
+
+        A device BlueZ still knows (e.g. right after a short disconnect) is used directly, so the
+        reconnect does not need a scan, which takes up to the bleak scan timeout. Otherwise the
+        address is returned and bleak scans for the device as before.
+        """
+        if get_device is not None:
+            try:
+                device = await asyncio.wait_for(get_device(self.address), timeout=5)
+                if device is not None:
+                    logger.debug(f"|- Using device known to BlueZ: {device.details.get('path')}")
+                    return device
+            except Exception as e:
+                logger.debug(f"|- Could not get device from BlueZ: {repr(e)}")
+        return self.address
+
+    def exit_if_reconnects_get_no_data(self):
+        """
+        Exit the driver, if several connections in a row were established but delivered no data at all.
+
+        Seen after bluetoothd was unresponsive for a while: every reconnect from the same process
+        succeeded but no notification arrived anymore, while a new process got data within seconds.
+        Exit so that the service supervisor restarts the driver with a clean state.
+        """
+        if self.connections_without_data >= MAX_CONNECTIONS_WITHOUT_DATA:
+            logger.error(f">>> {self.connections_without_data} connections in a row delivered no data. Exit driver for a clean restart...")
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os._exit(1)
 
     def start_scraping(self):
         self.main_thread = threading.current_thread()
