@@ -382,11 +382,12 @@ class Jkbms_Brn:
         logger.debug(f"--> NEW PACKAGE! length:  {len(data)}")
         logger.debug("ncallback(): " + bytearray_to_string(data))
 
-        # After a reconnect from the same process, BlueZ can deliver every notification twice
-        # (or more): it keeps a stale notification registration and emits one D-Bus signal per
-        # registration. Duplicates arrive within about 1 ms, while real chunks are at least ~15 ms
-        # apart and never identical back-to-back. Appending a chunk twice breaks every frame (CRC),
-        # so no data was decoded at all.
+        # Safety net against duplicated notifications. BlueZ keeps the notification registration of a
+        # client for as long as that client's D-Bus connection is open. If the D-Bus connection of a
+        # previous client was left open, every notification arrives twice (or more) after a reconnect.
+        # Duplicates arrive within about 1 ms, while real chunks are at least ~15 ms apart and never
+        # identical back-to-back. Appending a chunk twice breaks every frame (CRC), so no data would be
+        # decoded at all.
         now = time()
         if data == self.last_notification and now - self.last_notification_time < DUPLICATE_NOTIFICATION_S:
             self.last_notification_time = now
