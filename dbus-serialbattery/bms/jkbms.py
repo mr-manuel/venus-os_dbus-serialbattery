@@ -212,7 +212,7 @@ class Jkbms(Battery):
         self.unique_identifier_tmp = sub(
             " +",
             "_",
-            (unpack_from(">24s", self.get_data(status_data, b"\xba", offset, 24))[0].decode().replace("\x00", " ").replace("Input Userda", "").strip()),
+            (unpack_from(">32s", self.get_data(status_data, b"\xba", offset, 32))[0].decode().replace("\x00", " ").replace("Input Userda", "").strip()),
         )
 
         # show which cells are balancing
