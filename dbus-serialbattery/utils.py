@@ -186,6 +186,10 @@ def check_config_issue(condition: bool, message: str):
 
 # SAVE CONFIG VALUES to constants
 # --------- Battery Current Limits ---------
+USE_MAX_CURRENT_FROM_BMS: bool = get_bool_from_config("DEFAULT", "USE_MAX_CURRENT_FROM_BMS")
+"""
+Defines the the maximum current received from the BMS.
+"""
 MAX_BATTERY_CHARGE_CURRENT: float = get_float_from_config("DEFAULT", "MAX_BATTERY_CHARGE_CURRENT")
 """
 Defines the maximum charge current that the battery can accept.

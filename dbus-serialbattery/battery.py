@@ -300,6 +300,7 @@ class Battery(ABC):
         self.online: bool = None
         self.connection_info: str = "Initializing..."
         self.hardware_version: str = None
+        self.vendor_identifier: str = None
         self.cell_count: int = None
         self.start_time: int = int(time())
         """
@@ -474,6 +475,14 @@ class Battery(ABC):
         """
         string = ("".join(filter(str.isalnum, str(self.hardware_version))) + "_") if self.hardware_version is not None and self.hardware_version != "" else ""
         string += str(self.capacity) + "Ah"
+        return string
+
+    def get_vendor_identifier(self) -> str:
+        """
+        Used to get the vendor identifier for the BMS
+        :return the vendor identifier
+        """
+        string = ("".join(filter(str.isalnum, str(self.vendor_identifier)))) if self.vendor_identifier is not None and self.vendor_identifier != "" else ""
         return string
 
     def connection_name(self) -> str:
@@ -1073,7 +1082,10 @@ class Battery(ABC):
         :return: None
         """
         # ---------- Manage Charge Current Limitations ----------
-        charge_limits = {utils.MAX_BATTERY_CHARGE_CURRENT: "Max Battery Charge Current"}
+        if utils.USE_MAX_CURRENT_FROM_BMS and isinstance(self.max_battery_charge_current, (int, float)):
+            charge_limits = {self.max_battery_charge_current: "Max Battery Charge Current"}
+        else:
+            charge_limits = {utils.MAX_BATTERY_CHARGE_CURRENT: "Max Battery Charge Current"}
 
         # if BMS limit is lower then config limit and therefore the values are not the same,
         # then the limit was also read from the BMS
@@ -1213,7 +1225,10 @@ class Battery(ABC):
         #####
 
         # ---------- Manage Discharge Current Limitations ----------
-        discharge_limits = {utils.MAX_BATTERY_DISCHARGE_CURRENT: "Max Battery Discharge Current"}
+        if utils.USE_MAX_CURRENT_FROM_BMS and isinstance(self.max_battery_discharge_current, (int, float)):
+            discharge_limits = {self.max_battery_discharge_current: "Max Battery Discharge Current"}
+        else:
+            discharge_limits = {utils.MAX_BATTERY_DISCHARGE_CURRENT: "Max Battery Discharge Current"}
 
         # if BMS limit is lower then config limit and therefore the values are not the same,
         # then the limit was also read from the BMS
@@ -2319,7 +2334,7 @@ class Battery(ABC):
 
     def log_settings(self) -> None:
         cell_counter = len(self.cells)
-        logger.info(f"Battery {self.type} connected to dbus from {self.port}")
+        logger.info(f"Battery {self.type} connected to dbus from {self.port} 0x{self.address.hex()}")
         logger.info("========== Settings ==========")
         logger.info(
             f"> Connection voltage: {self.voltage} V | Current: {self.current_calc} A | SoC: {self.soc}%"
@@ -2367,9 +2382,10 @@ class Battery(ABC):
                 + (" | " if self.balance_fet is not None and self.heater_fet is not None else "")
                 + (f"HEATER FET: {self.heater_fet}" if self.heater_fet is not None else "")
             )
-        logger.info(f"Serial Number/Unique Identifier: {self.unique_identifier()}")
+        logger.info(f"> Vendor Identifier: {self.get_vendor_identifier()}")
+        logger.info(f"> Serial Number/Unique Identifier: {self.unique_identifier()}")
         if utils.USE_PORT_AS_UNIQUE_ID:
-            logger.info(f"Serial number/Unique identifier (USE_PORT_AS_UNIQUE_ID): {utils.generate_unique_identifier(self.port, self.address)}")
+            logger.info(f"> Serial number/Unique identifier (USE_PORT_AS_UNIQUE_ID): {utils.generate_unique_identifier(self.port, self.address)}")
 
         return
 
