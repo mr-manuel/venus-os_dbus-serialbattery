@@ -21,3 +21,6 @@ dbus-serialbattery/bms_detection_cache.json
 dbus-serialbattery/capture/
 venus-data.tar.gz
 *.bak
+# vim undo and swp files
+*~
+*.swp
