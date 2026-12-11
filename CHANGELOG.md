@@ -23,7 +23,7 @@
   * Moved d-bus/MQTT path from `/Settings/ResetSoc` to `/Settings/ResetSocTo`
 
 ### What's Changed
-* Changed: JKBMS serial length -> extended from 12 to 16 chars by @BitSeb
+* Changed: Fix JKBMS serial length from 12 to 16 chars https://github.com/mr-manuel/venus-os_dbus-serialbattery/issues/521 by @BitSeb
 * Added: `/CapacityBms` and `/ConsumedAmphoursBms` D-Bus paths to expose the raw BMS remaining/consumed Ah values alongside the calculated ones when `SOC_CALCULATION` or `EXTERNAL_SENSOR_DBUS_PATH_SOC` is active, mirroring the existing `/SocBms` path. Fixes https://github.com/mr-manuel/venus-os_dbus-serialbattery/issues/414 by @mr-manuel
 * Added: aiobmsble library (https://github.com/patman15/aiobmsble), which adds a lot of Bluetooth batteries to Venus OS by @mr-manuel
 * Added: BMS auto detection caching - the last detected BMS type per serial port is cached to disk and tried first on the next start, falling back to the full auto detection scan if it's not found after 3 tries by @mr-manuel
