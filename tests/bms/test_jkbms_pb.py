@@ -173,7 +173,7 @@ class TestReadResponse:
     def test_clean_response(self):
         """300-byte payload + 0x00 padding + 8-byte ACK."""
         bms = _make_bms(addr=0x03)
-        self.Jkbms_pb._shared_ser = MockSerial(STATUS_RESPONSE + b"\x00" + FC16_ACK)
+        Jkbms_pb._shared_ser = MockSerial(STATUS_RESPONSE + b"\x00" + FC16_ACK)
         result = bms._get_data_from_BMS(bms.command_status, timeout=0.5)
         assert result is not False
         assert len(result) == 300
@@ -182,7 +182,7 @@ class TestReadResponse:
     def test_tx_echo_prefix(self):
         """CH341 TX echo (11 bytes) prepended before 0x55AA."""
         bms = _make_bms(addr=0x03)
-        self.Jkbms_pb._shared_ser = MockSerial(FC16_REQUEST_STATUS + STATUS_RESPONSE + b"\x00" + FC16_ACK)
+        Jkbms_pb._shared_ser = MockSerial(FC16_REQUEST_STATUS + STATUS_RESPONSE + b"\x00" + FC16_ACK)
         result = bms._get_data_from_BMS(bms.command_status, timeout=0.5)
         assert result is not False
         assert len(result) == 300
@@ -193,7 +193,7 @@ class TestReadResponse:
         bms = _make_bms(addr=0x03)
         bad = bytearray(STATUS_RESPONSE)
         bad[100] ^= 0xFF
-        self.Jkbms_pb._shared_ser = MockSerial(bytes(bad) + b"\x00" + FC16_ACK)
+        Jkbms_pb._shared_ser = MockSerial(bytes(bad) + b"\x00" + FC16_ACK)
         result = bms._get_data_from_BMS(bms.command_status, timeout=0.5)
         assert result is False
 
@@ -201,28 +201,28 @@ class TestReadResponse:
         """Empty bus — no response at all."""
         bms = _make_bms(addr=0x03)
         bms.online = True
-        self.Jkbms_pb._shared_ser = MockSerial(b"")
+        Jkbms_pb._shared_ser = MockSerial(b"")
         result = bms._get_data_from_BMS(bms.command_status, timeout=0.1)
         assert result is False
 
     def test_no_header_returns_false(self):
         """Data arrives but no 0x55AA."""
         bms = _make_bms(addr=0x03)
-        self.Jkbms_pb._shared_ser = MockSerial(b"\xff" * 400)
+        Jkbms_pb._shared_ser = MockSerial(b"\xff" * 400)
         result = bms._get_data_from_BMS(bms.command_status, timeout=0.1)
         assert result is False
 
     def test_command_written_correctly(self):
         """Verify FC16 command bytes sent to serial."""
         bms = _make_bms(addr=0x03)
-        self.Jkbms_pb._shared_ser = MockSerial(STATUS_RESPONSE + b"\x00" + FC16_ACK)
+        Jkbms_pb._shared_ser = MockSerial(STATUS_RESPONSE + b"\x00" + FC16_ACK)
         bms._get_data_from_BMS(bms.command_status, timeout=0.5)
         assert ser._written == FC16_REQUEST_STATUS
 
     def test_missing_ack_still_returns_payload(self):
         """If ACK is missing, still return payload (checksum validates it)."""
         bms = _make_bms(addr=0x03)
-        self.Jkbms_pb._shared_ser = MockSerial(STATUS_RESPONSE)  # no ACK
+        Jkbms_pb._shared_ser = MockSerial(STATUS_RESPONSE)  # no ACK
         result = bms._get_data_from_BMS(bms.command_status, timeout=0.5)
         assert result is not False
         assert len(result) == 300
@@ -230,7 +230,7 @@ class TestReadResponse:
     def test_settings_response(self):
         """Settings command returns settings payload."""
         bms = _make_bms(addr=0x03)
-        self.Jkbms_pb._shared_ser = MockSerial(SETTINGS_RESPONSE + b"\x00" + FC16_ACK_SETTINGS)
+        Jkbms_pb._shared_ser = MockSerial(SETTINGS_RESPONSE + b"\x00" + FC16_ACK_SETTINGS)
         result = bms._get_data_from_BMS(bms.command_settings, timeout=0.5)
         assert result is not False
         assert len(result) == 300
@@ -264,7 +264,7 @@ class TestCellCountProtection:
         """Frame followed by an ACK for our address but wrong register/CRC is rejected."""
         bms = _make_bms(addr=0x05)
         bad_ack = b"\x05" + FC16_ACK_SETTINGS[1:]  # address 0x05, register of settings, CRC invalid
-        self.Jkbms_pb._shared_ser = MockSerial(STATUS_RESPONSE + b"\x00" + bad_ack)
+        Jkbms_pb._shared_ser = MockSerial(STATUS_RESPONSE + b"\x00" + bad_ack)
         assert bms._get_data_from_BMS(bms.command_status, timeout=0.2) is False
 
     def test_status_skipped_without_valid_cell_count(self):
