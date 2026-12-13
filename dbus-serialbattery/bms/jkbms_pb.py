@@ -102,7 +102,7 @@ class Jkbms_pb(Battery):
         Jkbms_pb._shared_ser = None
         Jkbms_pb._consecutive_failures = 0
 
-    def _read_with_retry(self, command, timeout=0.1, retry=True, attempts=2): 
+    def _read_with_retry(self, command, timeout=0.1, retry=True, attempts=2):
         """Send command and read response, retry on failure."""
         result = None
         for i in range(attempts):
@@ -136,7 +136,7 @@ class Jkbms_pb(Battery):
             # When we got no information, we have no connection
             # this is to prepare later an fast scan of all addresses from 1 to 15
             result = self.get_about(retry=get_bool_from_config(self.BATTERYTYPE, "TEST_CONNECTION_WITH_RETRY"))  # detect bms
-            if result != False: 
+            if result != False:
                 dt_ms = (time.monotonic() - t0) * 1000
                 logger.info(f"[{addr_str}] BMS found in {dt_ms:.0f}ms")
                 # this shouldn't be necessary but there is an initialization issue that the cell count info
