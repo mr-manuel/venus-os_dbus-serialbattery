@@ -4,7 +4,16 @@
 # Added by https://github.com/KoljaWindeler
 
 from battery import Battery, Cell
-from utils import BATTERY_ADDRESSES, SOC_CALCULATION, logger, capture_raw_data, get_bool_from_config, get_float_from_config, get_int_from_config, get_list_from_config
+from utils import (
+        BATTERY_ADDRESSES,
+        SOC_CALCULATION,
+        logger,
+        capture_raw_data,
+        get_bool_from_config,
+        get_float_from_config,
+        get_int_from_config,
+        get_list_from_config
+)
 from struct import unpack_from
 import serial
 import serial.rs485
@@ -37,22 +46,22 @@ class Jkbms_pb(Battery):
     CELL_COUNT_MAX = 32
 
     _shared_ser = None  # shared serial port, kept open across calls
-    _close_ser_after_read = get_bool_from_config(BATTERYTYPE, "CLOSE_PORT_AFTER_READ") # close the serial port after each read call
+    _close_ser_after_read = get_bool_from_config(BATTERYTYPE, "CLOSE_PORT_AFTER_READ")  # close the serial port after each read call
 
     # RS485settings enables tx_rts control and flush after write
     # here timeouts can bes specified etc.
     # see: /usr/lib/python3.12/site-packages/serial/rs485.py
     _shared_ser_rs485_mode = serial.rs485.RS485Settings()
 
-    _shared_ser_rs485_mode.rts_level_for_tx = get_bool_from_config(BATTERYTYPE, "USE_TX_CTRL") # default True
-    _shared_ser_rs485_mode.rts_level_for_rx = get_bool_from_config(BATTERYTYPE, "USE_RX_CTRL") # default False
+    _shared_ser_rs485_mode.rts_level_for_tx = get_bool_from_config(BATTERYTYPE, "USE_TX_CTRL")  # default True
+    _shared_ser_rs485_mode.rts_level_for_rx = get_bool_from_config(BATTERYTYPE, "USE_RX_CTRL")  # default False
 
-    timing_tx=get_int_from_config(BATTERYTYPE,"DELAY_TX_MS", -1)
-    _shared_ser_rs485_mode.delay_before_tx = timing_tx/1000 if timing_tx > 0 else None # default None
-    timing_rx=get_int_from_config(BATTERYTYPE,"DELAY_RX_MS", -1)
-    _shared_ser_rs485_mode.delay_before_rx = timing_rx/1000 if timing_rx > 0 else None # default None
+    timing_tx=get_int_from_config(BATTERYTYPE, "DELAY_TX_MS", -1)
+    _shared_ser_rs485_mode.delay_before_tx = timing_tx/1000 if timing_tx > 0 else None  # default None
+    timing_rx=get_int_from_config(BATTERYTYPE, "DELAY_RX_MS", -1)
+    _shared_ser_rs485_mode.delay_before_rx = timing_rx/1000 if timing_rx > 0 else None  # default None
 
-    baud_rate = get_int_from_config(BATTERYTYPE,"BAUD_RATE",115200) # default 115200
+    baud_rate = get_int_from_config(BATTERYTYPE, "BAUD_RATE", 115200)  # default 115200
 
     _show_timing = get_bool_from_config(BATTERYTYPE, "SHOW_TIMING")
     _consecutive_failures = 0
@@ -61,7 +70,7 @@ class Jkbms_pb(Battery):
     # driver keeps reusing a stale fd indefinitely.
     _RECYCLE_THRESHOLD = 8
     _validAbout = None
-    _showNewFirmwareAvailable=get_bool_from_config(BATTERYTYPE, "SHOW_NEW_FIRMWARE_INFO")
+    _showNewFirmwareAvailable = get_bool_from_config(BATTERYTYPE, "SHOW_NEW_FIRMWARE_INFO")
 
     @property
     def addr_str(self):
@@ -71,7 +80,7 @@ class Jkbms_pb(Battery):
         """Return the shared serial port, opening it if needed."""
         if Jkbms_pb._shared_ser is None or not Jkbms_pb._shared_ser.is_open:
             try:
-                #Jkbms_pb._shared_ser = serial.Serial(self.port, baudrate=self.baud_rate, timeout=0.1)
+                # Jkbms_pb._shared_ser = serial.Serial(self.port, baudrate=self.baud_rate, timeout=0.1)
                 Jkbms_pb._shared_ser = serial.rs485.RS485(self.port, baudrate=self.baud_rate, timeout=0.1)
                 # RS485settings enables tx_rts control, timeouts and flush after write
                 # see: /usr/lib/python3.12/site-packages/serial/rs485.py
@@ -94,12 +103,12 @@ class Jkbms_pb(Battery):
 
     def _read_with_retry(self, command, timeout=0.1, retry=True, attempts=2): 
         """Send command and read response, retry on failure."""
-        result=None
+        result = None
         for i in range(attempts):
             result = self._get_data_from_BMS(command, timeout=timeout)
             if not result:
                 Jkbms_pb._consecutive_failures += 1
-                if retry==True:
+                if retry == True:
                     logger.warning(f"[{self.addr_str}] retry command: {command[1:5].hex()} {i+1}/{attempts}")
                     continue
                 else:
@@ -107,7 +116,7 @@ class Jkbms_pb(Battery):
             if result:
                 Jkbms_pb._consecutive_failures = 0
                 break
-        
+
         if Jkbms_pb._consecutive_failures >= Jkbms_pb._RECYCLE_THRESHOLD:
             self._recycle_port()
         return result
@@ -125,14 +134,14 @@ class Jkbms_pb(Battery):
             # first we collect information about the BMS (Vendor, Serial, etc.).
             # When we got no information, we have no connection
             # this is to prepare later an fast scan of all addresses from 1 to 15
-            result = self.get_about(retry=get_bool_from_config(self.BATTERYTYPE,"TEST_CONNECTION_WITH_RETRY")) # detect bms
+            result = self.get_about(retry=get_bool_from_config(self.BATTERYTYPE, "TEST_CONNECTION_WITH_RETRY"))  # detect bms
             if result != False: 
                 dt_ms = (time.monotonic() - t0) * 1000
                 logger.info(f"[{addr_str}] BMS found in {dt_ms:.0f}ms")
                 # this shouldn't be necessary but there is an initialization issue that the cell count info 
                 # is not available and the dbushelper is throwing an exception because of division by zero
-                result = result and self.get_settings() # get settings like cellcount, max and min voltages etc.
-                result = result and self.refresh_data() # refresh all actual data like cell voltage etc.
+                result = result and self.get_settings()  # get settings like cellcount, max and min voltages etc.
+                result = result and self.refresh_data()  # refresh all actual data like cell voltage etc.
         except Exception as e:
             (
                 exception_type,
@@ -141,7 +150,7 @@ class Jkbms_pb(Battery):
             ) = sys.exc_info()
             file = exception_traceback.tb_frame.f_code.co_filename
             line = exception_traceback.tb_lineno
-            logger.error(f"[{addr_str}] Exception occurred: {repr(exception_object)} of type {exception_type} in {file} line #{line}", exc_info=e )
+            logger.error(f"[{addr_str}] Exception occurred: {repr(exception_object)} of type {exception_type} in {file} line #{line}", exc_info=e)
             result = False
 
         dt_ms = (time.monotonic() - t0) * 1000
@@ -149,21 +158,21 @@ class Jkbms_pb(Battery):
         return result
 
     def get_about(self, retry=True):
-        newerFirmwareAvailable=False
+        newerFirmwareAvailable = False
         t0 = time.monotonic()
-        if self._validAbout!=None and t0 - self._validAbout <= 60:
+        if self._validAbout != None and t0 - self._validAbout <= 60:
             return self._validAbout
 
         addr_str = self.addr_str
         if self._show_timing:
-            logger.info (f"[{addr_str}] refresh about data")
+            logger.info(f"[{addr_str}] refresh about data")
         else:
-            logger.debug (f"[{addr_str}] refresh about data")
+            logger.debug(f"[{addr_str}] refresh about data")
 
         t0 = time.monotonic()
         status_data = self._read_with_retry(self.command_about, retry=retry)
         dt_ms = (time.monotonic() - t0) * 1000
-        message=f"[{addr_str}] about_data: {dt_ms:.0f}ms"
+        message = f"[{addr_str}] about_data: {dt_ms:.0f}ms"
         if self._show_timing:
             logger.info(message)
         else:
@@ -204,22 +213,20 @@ class Jkbms_pb(Battery):
                 self.custom_field = usrData
             if usrData2 != "":
                 if self.custom_field != "":
-                    self.custom_field+=" "
+                    self.custom_field += " "
                 self.custom_field += usrData2
 
-            VERSION=get_float_from_config(self.BATTERYTYPE,("VER_"+hw_version),-1)
+            VERSION = get_float_from_config(self.BATTERYTYPE, ("VER_" + hw_version), -1)
             if VERSION > -1:
-                if (float(self.version) < VERSION):
-                    newerFirmwareAvailable=True
+                if float(self.version) < VERSION:
+                    newerFirmwareAvailable = True
             else:
                 logger.info(f"No Firmware Version information found in config.ini for VER_{hw_version}")
 
-
             if self._showNewFirmwareAvailable and newerFirmwareAvailable:
-                self._showNewFirmwareAvailable=False # log the message only once
+                self._showNewFirmwareAvailable = False  # log the message only once
                 logger.info(f"[{addr_str}] Your BMS Firmware {sw_version} is not on the newest level {VERSION}.")
                 logger.info(f"[{addr_str}] Newer version for modell {vendor_id} available https://www.jkbms.net/downloads/firmware")
-
 
             logger.debug("Serial Nr: " + str(serial_nr))
             logger.debug("Ble Id: " + str(ble_id))
@@ -232,23 +239,11 @@ class Jkbms_pb(Battery):
             logger.debug("Custom field: " + str(self.custom_field))
             logger.debug("pin: " + str(pin))
             logger.debug("PWROnTimes: " + str(PWROnTimes))
-            minutes=divmod(ODDRunTime,60)
-            hours=divmod(minutes[0],60)
-            days=divmod(hours[0],24)
-            years=divmod(days[0],365)
-            logger.debug(
-                "ODDRunTime: "
-                + str(years[0])
-                + "y; "
-                + str(days[1])
-                + "d; "
-                + str(days[1])
-                + "h; "
-                + str(hours[1])
-                + "m; "
-                + str(minutes[1])
-                + "s; "
-            )
+            minutes = divmod(ODDRunTime,60)
+            hours = divmod(minutes[0],60)
+            days = divmod(hours[0],24)
+            years = divmod(days[0],365)
+            logger.debug( "ODDRunTime: " + str(years[0]) + "y; " + str(years[1]) + "d; " + str(days[1]) + "h; " + str(hours[1]) + "m; " + str(minutes[1]) + "s; ")
 
         return True
 
@@ -272,12 +267,11 @@ class Jkbms_pb(Battery):
             return False
 
         dt_ms = (time.monotonic() - t0) * 1000
-        message=f"[{addr_str}] get_settings: {dt_ms:.0f}ms"
+        message = f"[{addr_str}] get_settings: {dt_ms:.0f}ms"
         if self._show_timing:
             logger.info(message)
         else:
             logger.debug(message)
-
 
         if status_data is None:
             # keep the previous cell_count (0 on first start, driver retries the connection)
@@ -326,17 +320,17 @@ class Jkbms_pb(Battery):
         # Bit0: Heating enabled
         HeatEN = 0x1 & CtrlBitMask
         # Bit1: Disable Temp.-Sensor
-        DisTempSens = 0x10 # & (CtrlBitMask >> 1)
+        DisTempSens = 0x10
         # Bit2: GPS Heartbeat
-        GPSHeartbeat = 0x100 # & (CtrlBitMask >> 2)
+        GPSHeartbeat = 0x100
         # Bit3: Port Switch 1:RS485 0: CAN
-        PortSwitch = 0x1000 # & (CtrlBitMask >> 3)
+        PortSwitch = 0x1000
         # Bit4: LCD Always ON
-        LCDAlwaysOn = 0x10000 # & (CtrlBitMask >> 4)
+        LCDAlwaysOn = 0x10000
         # Bit5: Special Charger
-        SpecialCharger = 0x100000 # & (CtrlBitMask >> 5)
+        SpecialCharger = 0x100000
         # Bit6: Smart Sleep
-        SmartSleep = 0x1000000 # & (CtrlBitMask >> 6)
+        SmartSleep = 0x1000000
 
         TIMSmartSleep = unpack_from("<b", status_data, 286)[0]  # uint 8
 
@@ -406,7 +400,6 @@ class Jkbms_pb(Battery):
         logger.debug("SmartSleep: " + str(SmartSleep))
         logger.debug("TIMSmartSleep: " + str(TIMSmartSleep))
 
-
         # fall back to safe defaults so get_settings() can still succeed
         if not self.version:
             self.version = ""
@@ -447,19 +440,19 @@ class Jkbms_pb(Battery):
         addr_str = self.addr_str
         t0 = time.monotonic()
         try:
-            status_data = self._read_with_retry(self.command_status) #, timeout=0.3)
+            status_data = self._read_with_retry(self.command_status)
         except serial.SerialException as e:
             logger.error(f"[{addr_str}] serial error: {e}")
             return False
 
         if not status_data:
-            #logger.warning(f"[{addr_str}] refresh_data: no response")
+            # logger.warning(f"[{addr_str}] refresh_data: no response")
             return False
 
         result = self.read_status_data(status_data)
         self.get_about()
         dt_ms = (time.monotonic() - t0) * 1000
-        message=f"[{addr_str}] refresh_data: {dt_ms:.0f}ms"
+        message = f"[{addr_str}] refresh_data: {dt_ms:.0f}ms"
         if self._show_timing:
             logger.info(message)
         else:
@@ -540,8 +533,8 @@ class Jkbms_pb(Battery):
 
         # HeatCurrent is provided in mA and as signed byte, convert to Ampere
         heater_current_tmp = int(unpack_from("<h", status_data, 236)[0]) / 1000
-        if (heater_current_tmp < 0 ): # when negative transform to positive
-            heater_current_tmp*=-1
+        if heater_current_tmp < 0:  # when negative transform to positive
+            heater_current_tmp *= -1
         self.heater_current = heater_current_tmp
         # calculate actual heater power
         self.heater_power = 0.0 if self.heating != 1 else float(self.heater_current * self.voltage)
@@ -560,7 +553,7 @@ class Jkbms_pb(Battery):
         """
         Used to set custom name. Mainly coming from the Userdata and Userdata2 field of the BMS
         """
-        if get_bool_from_config(self.BATTERYTYPE,"USE_CUSTOM_NAME") and self.custom_field:
+        if get_bool_from_config(self.BATTERYTYPE, "USE_CUSTOM_NAME") and self.custom_field:
             return self.custom_field
         else:
             return ""
@@ -720,24 +713,24 @@ class Jkbms_pb(Battery):
         capture_raw_data(ser.port, "rx", data)
 
         # self healing part for serial communication
-        if not data: # self healing 
-            tx_timeout_max=0.100
-            tx_timeout=self._shared_ser_rs485_mode.delay_before_tx
+        if not data:  # self healing 
+            tx_timeout_max = 0.100
+            tx_timeout = self._shared_ser_rs485_mode.delay_before_tx
 
             if not tx_timeout:
-                tx_timeout=0
+                tx_timeout = 0
 
             if tx_timeout < tx_timeout_max:
                 if tx_timeout <= 0:
-                    tx_timeout_new=0.005 # 5ms start, when there was no timeout sepcified
+                    tx_timeout_new = 0.005  # 5ms start, when there was no timeout sepcified
                 else:
-                    tx_timeout_new=tx_timeout + 0.005 # add additional 5ms
+                    tx_timeout_new = tx_timeout + 0.005  # add additional 5ms
                 
                 self._shared_ser_rs485_mode.delay_before_tx=tx_timeout_new
                 if self._show_timing:
-                    logger.info (f"[{addr_str}]: increase tx_timeout from {(tx_timeout*1000):.0f}ms to {(tx_timeout_new*1000):.0f}ms")
+                    logger.info(f"[{addr_str}]: increase tx_timeout from {(tx_timeout*1000):.0f}ms to {(tx_timeout_new*1000):.0f}ms")
                 else:
-                    logger.debug (f"[{addr_str}]: increase tx_timeout from {(tx_timeout*1000):.0f}ms to {(tx_timeout_new*1000):.0f}ms")
+                    logger.debug(f"[{addr_str}]: increase tx_timeout from {(tx_timeout*1000):.0f}ms to {(tx_timeout_new*1000):.0f}ms")
 
             return False
         return data
@@ -773,10 +766,10 @@ class Jkbms_pb(Battery):
             logger.warning(f"[{addr_str}] bad frame marker: {payload[2:4].hex()} (expected eb90)")
             return False
 
-        ftype = payload[4] | payload[5] << 8
-        ftype = payload[4] # only payload[4] is the same as EXPECTED_FTYPE value
+        ftype = payload[4] | payload[5] << 8  # old variant
+        ftype = payload[4]  # only payload[4] is the same as EXPECTED_FTYPE value
         expected = self.EXPECTED_FTYPE.get(command)
-#        expected = expected | 0x500 # this value is not at EXPECTED_FTYPE or we got wrong data or s.th. other is wrong
+        #  expected = expected | 0x500 # this value is not at EXPECTED_FTYPE or we got wrong data or s.th. other is wrong
         if expected is not None and ftype != expected:
             logger.warning(f"[{addr_str}] wrong frame type: 0x{ftype:04X} (expected 0x{expected:04X}) 0x{payload[4]:04X} 0x{payload[5]:04X}")
             return False
@@ -809,7 +802,7 @@ class Jkbms_pb(Battery):
         self._send_command(command)
         data = self._receive_data(timeout=timeout)
         dt_ms = (time.monotonic() - t0) * 1000
-        message=f"[{addr_str}] get_data_from_bms: {dt_ms:.0f}ms"
+        message = f"[{addr_str}] get_data_from_bms: {dt_ms:.0f}ms"
         if self._show_timing:
             logger.info(message)
         else:
@@ -817,14 +810,13 @@ class Jkbms_pb(Battery):
 
         valide = self._validate_response(data, command)
 
-
         # fix the problem, that unwanted data comes into the serial line 
         # because of sharing resources, stale fd or PySerial instance etc.
         if self._close_ser_after_read or valide == False:
             try:
                 ser = self._get_ser()
                 ser.close()
-                self._shared_ser=None
+                self._shared_ser = None
             except serial.SerialException as e:
                 logger.error(f"[{addr_str}] serial error: {e}")
                 return False
