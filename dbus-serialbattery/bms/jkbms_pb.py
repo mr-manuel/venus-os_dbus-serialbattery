@@ -218,7 +218,7 @@ class Jkbms_pb(Battery):
             if self._showNewFirmwareAvailable and newerFirmwareAvailable:
                 self._showNewFirmwareAvailable=False # log the message only once
                 logger.info(f"[{addr_str}] Your BMS Firmware {sw_version} is not on the newest level {VERSION}.")
-                logger.info(f"Newer version for modell {vendor_id} available https://www.jkbms.net/downloads/firmware")
+                logger.info(f"[{addr_str}] Newer version for modell {vendor_id} available https://www.jkbms.net/downloads/firmware")
 
 
             logger.debug("Serial Nr: " + str(serial_nr))
