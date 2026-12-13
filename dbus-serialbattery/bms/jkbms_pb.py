@@ -417,7 +417,7 @@ class Jkbms_pb(Battery):
             # hardware newer than 15A and 15A with fw >= 15.41 support the dedicated heating temperature setting
             # older combinations fall back to the Bat Charge Under Temperature and Reset value
 
-            if self.hardware_version > "15A" or (self.hardware_version == "15A" and float(self.version) >= 15.41):
+            if self.hardware_version_jk > "15A" or (self.hardware_version_jk == "15A" and float(self.version) >= float(15.41)):
                 self.heater_temperature_start = TMPStartHeating
                 self.heater_temperature_stop = TMPStopHeating
             else:
