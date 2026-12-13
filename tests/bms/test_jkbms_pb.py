@@ -217,6 +217,7 @@ class TestReadResponse:
         bms = _make_bms(addr=0x03)
         Jkbms_pb._shared_ser = MockSerial(STATUS_RESPONSE + b"\x00" + FC16_ACK)
         bms._get_data_from_BMS(bms.command_status, timeout=0.5)
+        ser=bms._get_ser()
         assert ser._written == FC16_REQUEST_STATUS
 
     def test_missing_ack_still_returns_payload(self):
