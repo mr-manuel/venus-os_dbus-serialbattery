@@ -198,6 +198,8 @@ class Jkbms_pb(Battery):
             self.version = sw_version
             self.hardware_version = bms_version
             self.hardware_version_jk = hw_version
+            self.vendor_identifier = vendor_id
+
             if usrData != "":
                 self.custom_field = usrData
             if usrData2 != "":
@@ -205,31 +207,18 @@ class Jkbms_pb(Battery):
                     self.custom_field+=" "
                 self.custom_field += usrData2
 
-            self.vendor_identifier = vendor_id
+            VERSION=get_float_from_config(self.BATTERYTYPE,("VER_"+hw_version),-1)
+            if VERSION > -1:
+                if (float(self.version) < VERSION):
+                    newerFirmwareAvailable=True
+            else:
+                logger.info(f"No Firmware Version information found in config.ini for VER_{hw_version}")
 
-            try:
-                sw_version_tuple = tuple(int(part) for part in self.version.split("."))
-            except ValueError:
-                sw_version_tuple = ()
-            actual_version=""
-            VER15="15.42"
-            VER19="19.36"
-            VER24="24.00"
-
-            if hw_version == "15A" and float(sw_version) < float(VER15):
-                newerFirmwareAvailable=True
-                actual_version=VER15
-            elif hw_version == "19A" and float(sw_version) < float(VER19):
-                newerFirmwareAvailable=True
-                actual_version=VER19
-            elif hw_version == "24A" and float(sw_version) < float(VER24):
-                newerFirmwareAvailable=True
-                actual_version=VER24
 
             if self._showNewFirmwareAvailable and newerFirmwareAvailable:
-                self._showNewFirmwareAvailable=False
-                logger.info(f"[{addr_str}] Your BMS Firmware {sw_version} is not on the newest level {actual_version}. Newer versions for modell {vendor_id} available https://www.jkbms.net/downloads/firmware")
-
+                self._showNewFirmwareAvailable=False # log the message only once
+                logger.info(f"[{addr_str}] Your BMS Firmware {sw_version} is not on the newest level {VERSION}.")
+                logger.info(f"Newer version for modell {vendor_id} available https://www.jkbms.net/downloads/firmware")
 
 
             logger.debug("Serial Nr: " + str(serial_nr))
@@ -427,12 +416,8 @@ class Jkbms_pb(Battery):
         else:
             # hardware newer than 15A and 15A with fw >= 15.41 support the dedicated heating temperature setting
             # older combinations fall back to the Bat Charge Under Temperature and Reset value
-            try:
-                sw_version_tuple = tuple(int(part) for part in self.version.split("."))
-            except ValueError:
-                sw_version_tuple = ()
 
-            if self.hardware_version > "15A" or (self.hardware_version == "15A" and sw_version_tuple >= (15, 41)):
+            if self.hardware_version > "15A" or (self.hardware_version == "15A" and float(self.version) >= 15.41):
                 self.heater_temperature_start = TMPStartHeating
                 self.heater_temperature_stop = TMPStopHeating
             else:
