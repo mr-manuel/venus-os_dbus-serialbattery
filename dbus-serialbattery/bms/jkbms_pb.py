@@ -5,14 +5,14 @@
 
 from battery import Battery, Cell
 from utils import (
-        BATTERY_ADDRESSES,
-        SOC_CALCULATION,
-        logger,
-        capture_raw_data,
-        get_bool_from_config,
-        get_float_from_config,
-        get_int_from_config,
-        get_list_from_config
+    BATTERY_ADDRESSES,
+    SOC_CALCULATION,
+    logger,
+    capture_raw_data,
+    get_bool_from_config,
+    get_float_from_config,
+    get_int_from_config,
+    get_list_from_config
 )
 from struct import unpack_from
 import serial
@@ -56,10 +56,10 @@ class Jkbms_pb(Battery):
     _shared_ser_rs485_mode.rts_level_for_tx = get_bool_from_config(BATTERYTYPE, "USE_TX_CTRL")  # default True
     _shared_ser_rs485_mode.rts_level_for_rx = get_bool_from_config(BATTERYTYPE, "USE_RX_CTRL")  # default False
 
-    timing_tx=get_int_from_config(BATTERYTYPE, "DELAY_TX_MS", -1)
-    _shared_ser_rs485_mode.delay_before_tx = timing_tx/1000 if timing_tx > 0 else None  # default None
-    timing_rx=get_int_from_config(BATTERYTYPE, "DELAY_RX_MS", -1)
-    _shared_ser_rs485_mode.delay_before_rx = timing_rx/1000 if timing_rx > 0 else None  # default None
+    timing_tx = get_int_from_config(BATTERYTYPE, "DELAY_TX_MS", -1)
+    _shared_ser_rs485_mode.delay_before_tx = timing_tx / 1000 if timing_tx > 0 else None  # default None
+    timing_rx = get_int_from_config(BATTERYTYPE, "DELAY_RX_MS", -1)
+    _shared_ser_rs485_mode.delay_before_rx = timing_rx / 1000 if timing_rx > 0 else None  # default None
 
     baud_rate = get_int_from_config(BATTERYTYPE, "BAUD_RATE", 115200)  # default 115200
 
@@ -71,6 +71,7 @@ class Jkbms_pb(Battery):
     _RECYCLE_THRESHOLD = 8
     _validAbout = None
     _showNewFirmwareAvailable = get_bool_from_config(BATTERYTYPE, "SHOW_NEW_FIRMWARE_INFO")
+    custom_field = ""
 
     @property
     def addr_str(self):
@@ -138,8 +139,8 @@ class Jkbms_pb(Battery):
             if result != False: 
                 dt_ms = (time.monotonic() - t0) * 1000
                 logger.info(f"[{addr_str}] BMS found in {dt_ms:.0f}ms")
-                # this shouldn't be necessary but there is an initialization issue that the cell count info 
-                # is not available and the dbushelper is throwing an exception because of division by zero
+                #  this shouldn't be necessary but there is an initialization issue that the cell count info 
+                #  is not available and the dbushelper is throwing an exception because of division by zero
                 result = result and self.get_settings()  # get settings like cellcount, max and min voltages etc.
                 result = result and self.refresh_data()  # refresh all actual data like cell voltage etc.
         except Exception as e:
@@ -178,7 +179,7 @@ class Jkbms_pb(Battery):
         else:
             logger.debug(message)
         if status_data:
-            self._validAbout=t0
+            self._validAbout = t0
 
         if not status_data:
             # default values needed for get_settings to calculate heating values
@@ -243,7 +244,9 @@ class Jkbms_pb(Battery):
             hours = divmod(minutes[0],60)
             days = divmod(hours[0],24)
             years = divmod(days[0],365)
-            logger.debug( "ODDRunTime: " + str(years[0]) + "y; " + str(years[1]) + "d; " + str(days[1]) + "h; " + str(hours[1]) + "m; " + str(minutes[1]) + "s; ")
+            logger.debug(
+                "ODDRunTime: " + str(years[0]) + "y; " + str(years[1]) + "d; " + str(days[1]) + "h; " + str(hours[1]) + "m; " + str(minutes[1]) + "s; "
+            )
 
         return True
 
@@ -726,7 +729,7 @@ class Jkbms_pb(Battery):
                 else:
                     tx_timeout_new = tx_timeout + 0.005  # add additional 5ms
                 
-                self._shared_ser_rs485_mode.delay_before_tx=tx_timeout_new
+                self._shared_ser_rs485_mode.delay_before_tx = tx_timeout_new
                 if self._show_timing:
                     logger.info(f"[{addr_str}]: increase tx_timeout from {(tx_timeout*1000):.0f}ms to {(tx_timeout_new*1000):.0f}ms")
                 else:

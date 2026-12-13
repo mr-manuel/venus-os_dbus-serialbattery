@@ -23,6 +23,7 @@
   * Moved d-bus/MQTT path from `/Settings/ResetSoc` to `/Settings/ResetSocTo`
 
 ### What's Changed
+* Changed: Unit Test for JKBMS_PB serial communication test
 * Added: JKBMS_PB: Firmware check if newer version is available by @BitSeb
 * Added: JKBMS_PB: custom_name support with BMS data from usrdata and usrdata2 field by @BitSeb
 * Added: JKBMS_PB: Support to change baudrate by @BitSeb
