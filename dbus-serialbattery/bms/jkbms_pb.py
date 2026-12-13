@@ -12,7 +12,7 @@ from utils import (
     get_bool_from_config,
     get_float_from_config,
     get_int_from_config,
-    get_list_from_config
+    get_list_from_config,
 )
 from struct import unpack_from
 import serial
@@ -139,8 +139,8 @@ class Jkbms_pb(Battery):
             if result != False: 
                 dt_ms = (time.monotonic() - t0) * 1000
                 logger.info(f"[{addr_str}] BMS found in {dt_ms:.0f}ms")
-                #  this shouldn't be necessary but there is an initialization issue that the cell count info 
-                #  is not available and the dbushelper is throwing an exception because of division by zero
+                # this shouldn't be necessary but there is an initialization issue that the cell count info
+                # is not available and the dbushelper is throwing an exception because of division by zero
                 result = result and self.get_settings()  # get settings like cellcount, max and min voltages etc.
                 result = result and self.refresh_data()  # refresh all actual data like cell voltage etc.
         except Exception as e:
@@ -240,10 +240,10 @@ class Jkbms_pb(Battery):
             logger.debug("Custom field: " + str(self.custom_field))
             logger.debug("pin: " + str(pin))
             logger.debug("PWROnTimes: " + str(PWROnTimes))
-            minutes = divmod(ODDRunTime,60)
-            hours = divmod(minutes[0],60)
-            days = divmod(hours[0],24)
-            years = divmod(days[0],365)
+            minutes = divmod(ODDRunTime, 60)
+            hours = divmod(minutes[0], 60)
+            days = divmod(hours[0], 24)
+            years = divmod(days[0], 365)
             logger.debug(
                 "ODDRunTime: " + str(years[0]) + "y; " + str(years[1]) + "d; " + str(days[1]) + "h; " + str(hours[1]) + "m; " + str(minutes[1]) + "s; "
             )
@@ -716,7 +716,7 @@ class Jkbms_pb(Battery):
         capture_raw_data(ser.port, "rx", data)
 
         # self healing part for serial communication
-        if not data:  # self healing 
+        if not data:  # self healing
             tx_timeout_max = 0.100
             tx_timeout = self._shared_ser_rs485_mode.delay_before_tx
 
@@ -728,7 +728,7 @@ class Jkbms_pb(Battery):
                     tx_timeout_new = 0.005  # 5ms start, when there was no timeout sepcified
                 else:
                     tx_timeout_new = tx_timeout + 0.005  # add additional 5ms
-                
+
                 self._shared_ser_rs485_mode.delay_before_tx = tx_timeout_new
                 if self._show_timing:
                     logger.info(f"[{addr_str}]: increase tx_timeout from {(tx_timeout*1000):.0f}ms to {(tx_timeout_new*1000):.0f}ms")
@@ -798,7 +798,7 @@ class Jkbms_pb(Battery):
 
         return payload
 
-    def _get_data_from_BMS(self, command, timeout=0.2): 
+    def _get_data_from_BMS(self, command, timeout=0.2):
         """Send FC16 command and return validated 300-byte payload, or False."""
         addr_str = self.addr_str
         t0 = time.monotonic()
@@ -813,7 +813,7 @@ class Jkbms_pb(Battery):
 
         valide = self._validate_response(data, command)
 
-        # fix the problem, that unwanted data comes into the serial line 
+        # fix the problem, that unwanted data comes into the serial line
         # because of sharing resources, stale fd or PySerial instance etc.
         if self._close_ser_after_read or valide == False:
             try:
