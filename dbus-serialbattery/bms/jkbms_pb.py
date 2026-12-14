@@ -5,14 +5,14 @@
 
 from battery import Battery, Cell
 from utils import (
-    BATTERY_ADDRESSES,
+#    BATTERY_ADDRESSES,
     SOC_CALCULATION,
     logger,
     capture_raw_data,
     get_bool_from_config,
     get_float_from_config,
     get_int_from_config,
-    get_list_from_config,
+#    get_list_from_config,
 )
 from struct import unpack_from
 import serial
@@ -109,7 +109,7 @@ class Jkbms_pb(Battery):
             result = self._get_data_from_BMS(command, timeout=timeout)
             if not result:
                 Jkbms_pb._consecutive_failures += 1
-                if retry == True:
+                if retry is True:
                     logger.warning(f"[{self.addr_str}] retry command: {command[1:5].hex()} {i+1}/{attempts}")
                     continue
                 else:
@@ -136,7 +136,7 @@ class Jkbms_pb(Battery):
             # When we got no information, we have no connection
             # this is to prepare later an fast scan of all addresses from 1 to 15
             result = self.get_about(retry=get_bool_from_config(self.BATTERYTYPE, "TEST_CONNECTION_WITH_RETRY"))  # detect bms
-            if result != False:
+            if result is not False:
                 dt_ms = (time.monotonic() - t0) * 1000
                 logger.info(f"[{addr_str}] BMS found in {dt_ms:.0f}ms")
                 # this shouldn't be necessary but there is an initialization issue that the cell count info
@@ -161,7 +161,7 @@ class Jkbms_pb(Battery):
     def get_about(self, retry=True):
         newerFirmwareAvailable = False
         t0 = time.monotonic()
-        if self._validAbout != None and t0 - self._validAbout <= 60:
+        if self._validAbout is not None and t0 - self._validAbout <= 60:
             return self._validAbout
 
         addr_str = self.addr_str
@@ -665,7 +665,7 @@ class Jkbms_pb(Battery):
             logger.warning(f"[{addr_str}] PRE-SEND stale={stale}: {stale_bytes.hex()}")
 
         # when we have not RTS control, then we reset our input_buffer before send out our request
-        if not self._shared_ser_rs485_mode.rts_level_for_tx or self._shared_ser_rs485_mode.rts_level_for_tx != True:
+        if not self._shared_ser_rs485_mode.rts_level_for_tx or self._shared_ser_rs485_mode.rts_level_for_tx is not True:
             ser.reset_input_buffer()
 
         modbus_msg = self.address + command + self.modbusCrc(self.address + command)
@@ -815,7 +815,7 @@ class Jkbms_pb(Battery):
 
         # fix the problem, that unwanted data comes into the serial line
         # because of sharing resources, stale fd or PySerial instance etc.
-        if self._close_ser_after_read or valide == False:
+        if self._close_ser_after_read or valide is False:
             try:
                 ser = self._get_ser()
                 ser.close()
