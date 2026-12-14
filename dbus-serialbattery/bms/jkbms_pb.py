@@ -5,14 +5,14 @@
 
 from battery import Battery, Cell
 from utils import (
-#    BATTERY_ADDRESSES,
+    #  BATTERY_ADDRESSES,
     SOC_CALCULATION,
     logger,
     capture_raw_data,
     get_bool_from_config,
     get_float_from_config,
     get_int_from_config,
-#    get_list_from_config,
+    #  get_list_from_config,
 )
 from struct import unpack_from
 import serial
