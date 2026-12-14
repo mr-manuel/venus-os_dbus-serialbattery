@@ -138,6 +138,8 @@ class MockSerial:
         self._response = bytearray(response_bytes)
         self._buf = bytearray()  # empty until write triggers response
         self._written = bytearray()
+        self.is_open = True
+        self.rs485_mode = None
 
     def write(self, data):
         self._written.extend(data)
@@ -158,6 +160,10 @@ class MockSerial:
     def flush(self):
         pass
 
+    def close(self):
+        self.is_open = False
+        pass
+
 
 class TestReadResponse:
     def setup_method(self):
@@ -167,8 +173,8 @@ class TestReadResponse:
     def test_clean_response(self):
         """300-byte payload + 0x00 padding + 8-byte ACK."""
         bms = _make_bms(addr=0x03)
-        ser = MockSerial(STATUS_RESPONSE + b"\x00" + FC16_ACK)
-        result = bms._read_response(ser, bms.command_status, timeout=0.5)
+        Jkbms_pb._shared_ser = MockSerial(STATUS_RESPONSE + b"\x00" + FC16_ACK)
+        result = bms._get_data_from_BMS(bms.command_status, timeout=0.5)
         assert result is not False
         assert len(result) == 300
         assert result[:4] == b"\x55\xaa\xeb\x90"
@@ -176,8 +182,8 @@ class TestReadResponse:
     def test_tx_echo_prefix(self):
         """CH341 TX echo (11 bytes) prepended before 0x55AA."""
         bms = _make_bms(addr=0x03)
-        ser = MockSerial(FC16_REQUEST_STATUS + STATUS_RESPONSE + b"\x00" + FC16_ACK)
-        result = bms._read_response(ser, bms.command_status, timeout=0.5)
+        Jkbms_pb._shared_ser = MockSerial(FC16_REQUEST_STATUS + STATUS_RESPONSE + b"\x00" + FC16_ACK)
+        result = bms._get_data_from_BMS(bms.command_status, timeout=0.5)
         assert result is not False
         assert len(result) == 300
         assert result[:4] == b"\x55\xaa\xeb\x90"
@@ -187,45 +193,46 @@ class TestReadResponse:
         bms = _make_bms(addr=0x03)
         bad = bytearray(STATUS_RESPONSE)
         bad[100] ^= 0xFF
-        ser = MockSerial(bytes(bad) + b"\x00" + FC16_ACK)
-        result = bms._read_response(ser, bms.command_status, timeout=0.5)
+        Jkbms_pb._shared_ser = MockSerial(bytes(bad) + b"\x00" + FC16_ACK)
+        result = bms._get_data_from_BMS(bms.command_status, timeout=0.5)
         assert result is False
 
     def test_no_data_returns_false(self):
         """Empty bus — no response at all."""
         bms = _make_bms(addr=0x03)
         bms.online = True
-        ser = MockSerial(b"")
-        result = bms._read_response(ser, bms.command_status, timeout=0.1)
+        Jkbms_pb._shared_ser = MockSerial(b"")
+        result = bms._get_data_from_BMS(bms.command_status, timeout=0.1)
         assert result is False
 
     def test_no_header_returns_false(self):
         """Data arrives but no 0x55AA."""
         bms = _make_bms(addr=0x03)
-        ser = MockSerial(b"\xff" * 400)
-        result = bms._read_response(ser, bms.command_status, timeout=0.1)
+        Jkbms_pb._shared_ser = MockSerial(b"\xff" * 400)
+        result = bms._get_data_from_BMS(bms.command_status, timeout=0.1)
         assert result is False
 
     def test_command_written_correctly(self):
         """Verify FC16 command bytes sent to serial."""
         bms = _make_bms(addr=0x03)
-        ser = MockSerial(STATUS_RESPONSE + b"\x00" + FC16_ACK)
-        bms._read_response(ser, bms.command_status, timeout=0.5)
+        Jkbms_pb._shared_ser = MockSerial(STATUS_RESPONSE + b"\x00" + FC16_ACK)
+        bms._get_data_from_BMS(bms.command_status, timeout=0.5)
+        ser = bms._get_ser()
         assert ser._written == FC16_REQUEST_STATUS
 
     def test_missing_ack_still_returns_payload(self):
         """If ACK is missing, still return payload (checksum validates it)."""
         bms = _make_bms(addr=0x03)
-        ser = MockSerial(STATUS_RESPONSE)  # no ACK
-        result = bms._read_response(ser, bms.command_status, timeout=0.5)
+        Jkbms_pb._shared_ser = MockSerial(STATUS_RESPONSE)  # no ACK
+        result = bms._get_data_from_BMS(bms.command_status, timeout=0.5)
         assert result is not False
         assert len(result) == 300
 
     def test_settings_response(self):
         """Settings command returns settings payload."""
         bms = _make_bms(addr=0x03)
-        ser = MockSerial(SETTINGS_RESPONSE + b"\x00" + FC16_ACK_SETTINGS)
-        result = bms._read_response(ser, bms.command_settings, timeout=0.5)
+        Jkbms_pb._shared_ser = MockSerial(SETTINGS_RESPONSE + b"\x00" + FC16_ACK_SETTINGS)
+        result = bms._get_data_from_BMS(bms.command_settings, timeout=0.5)
         assert result is not False
         assert len(result) == 300
         assert result[4] | result[5] << 8 == 1  # ftype=1 = settings
@@ -258,8 +265,8 @@ class TestCellCountProtection:
         """Frame followed by an ACK for our address but wrong register/CRC is rejected."""
         bms = _make_bms(addr=0x05)
         bad_ack = b"\x05" + FC16_ACK_SETTINGS[1:]  # address 0x05, register of settings, CRC invalid
-        ser = MockSerial(STATUS_RESPONSE + b"\x00" + bad_ack)
-        assert bms._read_response(ser, bms.command_status, timeout=0.2) is False
+        Jkbms_pb._shared_ser = MockSerial(STATUS_RESPONSE + b"\x00" + bad_ack)
+        assert bms._get_data_from_BMS(bms.command_status, timeout=0.2) is False
 
     def test_status_skipped_without_valid_cell_count(self):
         bms = _make_bms(addr=0x03)
