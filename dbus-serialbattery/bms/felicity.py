@@ -221,6 +221,10 @@ class Felicity(Battery):
 
     def read_cell_data(self):
         cell_volt_data = self.read_serial_data_felicity(self.command_cell_voltages)
+
+        if cell_volt_data is False:
+            return False
+
         if len(cell_volt_data) != 32:
             logger.error(">>> INFO: Cell Data size are wrong: %s", len(cell_volt_data))
         else:
