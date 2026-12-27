@@ -498,7 +498,7 @@ class DbusHelper:
             ],
             "MaxVoltageStartTime": [
                 self.path_battery + "/MaxVoltageStartTime",
-                (self.battery.max_voltage_start_time if self.battery.max_voltage_start_time is not None else ""),
+                (str(self.battery.max_voltage_start_time) if self.battery.max_voltage_start_time is not None else ""),
                 0,
                 0,
             ],
@@ -1763,7 +1763,7 @@ class DbusHelper:
                 VICTRON_SETTINGS_DBUS_NAME,
                 self.path_battery,
                 "MaxVoltageStartTime",
-                (self.battery.max_voltage_start_time if self.battery.max_voltage_start_time is not None else ""),
+                (str(self.battery.max_voltage_start_time) if self.battery.max_voltage_start_time is not None else ""),
             )
             if not save_ok:
                 logger.error(f"Failed to save MaxVoltageStartTime ({self.battery.max_voltage_start_time}).")
