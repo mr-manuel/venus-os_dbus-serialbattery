@@ -827,29 +827,39 @@ class DbusHelper:
 
         # cell voltages
         if utils.BATTERY_CELL_DATA_FORMAT > 0:
+            cellpaths = []
+            if utils.BATTERY_CELL_DATA_FORMAT & 1:
+                cellpaths.append("/Voltages/Cell%s")
+            if utils.BATTERY_CELL_DATA_FORMAT & 2:
+                cellpaths.append("/Cell/%s/Volts")
             for i in range(1, len(self.battery.cells) + 1):
-                cellpath = "/Cell/%s/Volts" if (utils.BATTERY_CELL_DATA_FORMAT & 2) else "/Voltages/Cell%s"
+                for cellpath in cellpaths:
+                    self._dbusservice.add_path(
+                        cellpath % (str(i)),
+                        None,
+                        writeable=True,
+                        gettextcallback=lambda p, v: "{:0.3f}V".format(v),
+                    )
+                if utils.BATTERY_CELL_DATA_FORMAT & 1:
+                    self._dbusservice.add_path("/Balances/Cell%s" % (str(i)), None, writeable=True)
+            pathbases = []
+            if utils.BATTERY_CELL_DATA_FORMAT & 1:
+                pathbases.append("Voltages")
+            if utils.BATTERY_CELL_DATA_FORMAT & 2:
+                pathbases.append("Cell")
+            for pathbase in pathbases:
                 self._dbusservice.add_path(
-                    cellpath % (str(i)),
+                    "/%s/Sum" % pathbase,
+                    None,
+                    writeable=True,
+                    gettextcallback=lambda p, v: "{:2.2f}V".format(v),
+                )
+                self._dbusservice.add_path(
+                    "/%s/Diff" % pathbase,
                     None,
                     writeable=True,
                     gettextcallback=lambda p, v: "{:0.3f}V".format(v),
                 )
-                if utils.BATTERY_CELL_DATA_FORMAT & 1:
-                    self._dbusservice.add_path("/Balances/Cell%s" % (str(i)), None, writeable=True)
-            pathbase = "Cell" if (utils.BATTERY_CELL_DATA_FORMAT & 2) else "Voltages"
-            self._dbusservice.add_path(
-                "/%s/Sum" % pathbase,
-                None,
-                writeable=True,
-                gettextcallback=lambda p, v: "{:2.2f}V".format(v),
-            )
-            self._dbusservice.add_path(
-                "/%s/Diff" % pathbase,
-                None,
-                writeable=True,
-                gettextcallback=lambda p, v: "{:0.3f}V".format(v),
-            )
 
         self._dbusservice.add_path("/TimeToGo", None, writeable=True)
         self._dbusservice.add_path(
@@ -1306,22 +1316,34 @@ class DbusHelper:
             try:
                 cell_voltage_max = utils.MAX_CELL_VOLTAGE * 2
                 voltage_sum = 0
+                cellpaths = []
+                if utils.BATTERY_CELL_DATA_FORMAT & 1:
+                    cellpaths.append("/Voltages/Cell%s")
+                if utils.BATTERY_CELL_DATA_FORMAT & 2:
+                    cellpaths.append("/Cell/%s/Volts")
                 for i in range(len(self.battery.cells)):
                     voltage = self.battery.cells[i].voltage
                     if voltage is not None and voltage > cell_voltage_max:
                         logger.warning(f"Implausible cell {i + 1} voltage {voltage} V detected (max {cell_voltage_max} V), skipping")
                         voltage = None
-                    cellpath = "/Cell/%s/Volts" if (utils.BATTERY_CELL_DATA_FORMAT & 2) else "/Voltages/Cell%s"
-                    self._dbusservice[cellpath % (str(i + 1))] = voltage
+                    for cellpath in cellpaths:
+                        self._dbusservice[cellpath % (str(i + 1))] = voltage
                     if utils.BATTERY_CELL_DATA_FORMAT & 1:
                         self._dbusservice["/Balances/Cell%s" % (str(i + 1))] = self.battery.get_cell_balancing(i)
                     if voltage:
                         voltage_sum += voltage
-                pathbase = "Cell" if (utils.BATTERY_CELL_DATA_FORMAT & 2) else "Voltages"
-                self._dbusservice["/%s/Sum" % pathbase] = round(voltage_sum, 2)
+                pathbases = []
+                if utils.BATTERY_CELL_DATA_FORMAT & 1:
+                    pathbases.append("Voltages")
+                if utils.BATTERY_CELL_DATA_FORMAT & 2:
+                    pathbases.append("Cell")
+                voltage_sum = round(voltage_sum, 2)
                 cell_max = self.battery.get_max_cell_voltage()
                 cell_min = self.battery.get_min_cell_voltage()
-                self._dbusservice["/%s/Diff" % pathbase] = round(cell_max - cell_min, 3) if cell_max is not None and cell_min is not None else None
+                voltage_diff = round(cell_max - cell_min, 3) if cell_max is not None and cell_min is not None else None
+                for pathbase in pathbases:
+                    self._dbusservice["/%s/Sum" % pathbase] = voltage_sum
+                    self._dbusservice["/%s/Diff" % pathbase] = voltage_diff
             except Exception:
                 # set error code, to show in the GUI that something is wrong
                 self.battery.manage_error_code(8)
