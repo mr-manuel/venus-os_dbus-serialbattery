@@ -51,6 +51,7 @@
 * Changed: aiobmsble - Correctly assign temperature sensor slots using the `TempSensor` type added upstream (https://github.com/patman15/aiobmsble/pull/202): MOSFET always maps to slot 0, other sensor types fill the remaining slots 1-4 in the order provided, extra readings are logged as a warning instead of being silently mismapped by @mr-manuel
 * Changed: D-bus charge limits - Skip None writes to `/Info/MaxChargeCurrent` and `/Info/MaxDischargeCurrent` so consumers like `dbus-aggregate-batteries` don't crash with `TypeError: unsupported operand type(s) for *: 'NoneType' and 'int'` during the brief window before the first charge-control decision lands by @hsteinhaus
 * Changed: Daly BMS & Daly CAN BMS: Fix high charge/discharge current alarm. Fixes https://github.com/mr-manuel/venus-os_dbus-serialbattery/issues/378 by @mr-manuel
+* Changed: Daly BMS - Ignore cell voltage replies with a wrong sentence number, and temperature or min/max cell replies with implausible values; added tests for the Daly protocol by @mfatgg
 * Changed: Daren 485 BMS - Fixed charge/discharge calculation with https://github.com/mr-manuel/venus-os_dbus-serialbattery/pull/343 by @kopierschnitte
 * Changed: dbushelper.py - Ensure loading of newest battery data if more than one duplicate exists by @lex2k0
 * Changed: dbushelper.py - Postpone the telemetry upload until the battery reports a plausible cell count, preventing garbage cell counts from being uploaded by @mr-manuel
