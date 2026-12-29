@@ -91,6 +91,7 @@
 * Changed: HLPDATA BMS - Fixed wrong charge/discharge fet assignment @mr-manuel
 * Changed: Improved BMS Cable Alarm Logic. Fixes https://github.com/mr-manuel/venus-os_dbus-serialbattery/issues/309 by @mr-manuel
 * Changed: JK Inverter BMS - Fixed serial number length by @mr-manuel
+* Changed: JKBMS - Fixed temperatures of 99 and 100 °C being read as 1 and 0 °C, and the driver exiting on a damaged reply; added tests for the serial driver by @mfatgg
 * Changed: JKBMS BLE - Fix initialization handshake order to request settings before device info with https://github.com/mr-manuel/venus-os_dbus-serialbattery/pull/524 by @thatisfree
 * Changed: JKBMS BLE - Fixed negative temperature display. Fixes https://github.com/mr-manuel/venus-os_dbus-serialbattery/issues/369 by @mr-manuel
 * Changed: JKBMS CAN - Correct calculation of arbitration_id for device_address > 0. Fixes https://github.com/mr-manuel/venus-os_dbus-serialbattery/issues/288 with https://github.com/mr-manuel/venus-os_dbus-serialbattery/pull/306 by @Hooorny

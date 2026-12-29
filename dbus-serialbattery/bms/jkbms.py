@@ -5,7 +5,7 @@
 
 from battery import Battery, Cell
 from utils import SOC_CALCULATION, bytearray_to_string, is_bit_set, read_serial_data, logger, ZERO_CHAR
-from struct import unpack_from
+from struct import error, unpack_from
 from re import sub
 import sys
 
@@ -77,7 +77,12 @@ class Jkbms(Battery):
         # call all functions that will refresh the battery data.
         # This will be called for every iteration (1 second)
         # Return True if success, False for failure
-        return self.read_status_data()
+        try:
+            return self.read_status_data()
+        except (IndexError, TypeError, ValueError, error) as e:
+            # a damaged reply can pass the 16 bit checksum, e.g. with a changed field id
+            logger.error(f">>> ERROR: could not decode the reply: {repr(e)}")
+            return False
 
     def get_data(self, bytes, idcode, start, length):
         # logger.debug("start "+str(start) + " length " + str(length))
@@ -119,20 +124,20 @@ class Jkbms(Battery):
         temperature_mos = unpack_from(">H", self.get_data(status_data, b"\x80", offset, 2))[0]
         # check if the mosfet temperature is valid
         if temperature_mos >= 0:
-            self.to_temperature(0, temperature_mos if temperature_mos < 99 else (100 - temperature_mos))
+            self.to_temperature(0, temperature_mos if temperature_mos <= 100 else (100 - temperature_mos))
 
         # Temperature sensors
         offset = cellbyte_count + 6
         temperature_1 = unpack_from(">H", self.get_data(status_data, b"\x81", offset, 2))[0]
         # check if the temperature is valid
         if temperature_1 >= 0:
-            self.to_temperature(1, temperature_1 if temperature_1 < 99 else (100 - temperature_1))
+            self.to_temperature(1, temperature_1 if temperature_1 <= 100 else (100 - temperature_1))
 
         offset = cellbyte_count + 9
         temperature_2 = unpack_from(">H", self.get_data(status_data, b"\x82", offset, 2))[0]
         # check if the temperature is valid
         if temperature_2 >= 0:
-            self.to_temperature(2, temperature_2 if temperature_2 < 99 else (100 - temperature_2))
+            self.to_temperature(2, temperature_2 if temperature_2 <= 100 else (100 - temperature_2))
 
         offset = cellbyte_count + 12
         voltage = unpack_from(">H", self.get_data(status_data, b"\x83", offset, 2))[0]
