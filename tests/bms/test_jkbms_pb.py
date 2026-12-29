@@ -305,3 +305,131 @@ class TestNaming:
         # by dbushelper.callback_custom_name and override this default.
         bms = self._bms(serial="BB02")
         assert bms.custom_name() == ""
+
+
+class TestFetStates:
+    """FET states must be booleans for the base-class current control."""
+
+    @staticmethod
+    def _parse_status(charge, discharge):
+        from battery import Cell
+
+        bms = Jkbms_pb("/dev/mock0", 115200, b"\x03")
+        bms.cell_count = 16
+        bms.cells = [Cell(False) for _ in range(bms.cell_count)]
+
+        status = bytearray(STATUS_RESPONSE)
+        status[198] = charge
+        status[199] = discharge
+        status[299] = sum(status[:299]) & 0xFF
+
+        assert bms._verify_checksum(bytes(status)) is True
+        assert bms.read_status_data(bytes(status)) is True
+        return bms
+
+    def test_both_fets_disabled(self):
+        bms = self._parse_status(0, 0)
+        assert bms.charge_fet is False
+        assert bms.discharge_fet is False
+
+    def test_charge_fet_disabled(self):
+        bms = self._parse_status(0, 1)
+        assert bms.charge_fet is False
+        assert bms.discharge_fet is True
+
+    def test_discharge_fet_disabled(self):
+        bms = self._parse_status(1, 0)
+        assert bms.charge_fet is True
+        assert bms.discharge_fet is False
+
+    def test_both_fets_enabled(self):
+        bms = self._parse_status(1, 1)
+        assert bms.charge_fet is True
+        assert bms.discharge_fet is True
+
+    def test_nonzero_fet_values_are_enabled(self):
+        bms = self._parse_status(2, 255)
+        assert bms.charge_fet is True
+        assert bms.discharge_fet is True
+
+    @staticmethod
+    def _configure_current_limits(monkeypatch, bms):
+        import utils
+
+        monkeypatch.setattr(utils, "MAX_BATTERY_CHARGE_CURRENT", 50)
+        monkeypatch.setattr(utils, "MAX_BATTERY_DISCHARGE_CURRENT", 100)
+
+        for prefix in ("CCCM", "DCCM"):
+            for suffix in ("CV", "T", "T_MOSFET", "SOC"):
+                monkeypatch.setattr(utils, f"{prefix}_{suffix}_ENABLE", False)
+
+        bms.max_battery_charge_current = 50
+        bms.max_battery_discharge_current = 100
+        bms.control_charge_current = 50
+        bms.control_discharge_current = 100
+
+    def test_charge_fet_off_sets_ccl_to_zero(self, monkeypatch):
+        bms = self._parse_status(0, 1)
+        self._configure_current_limits(monkeypatch, bms)
+
+        bms.manage_charge_and_discharge_current()
+
+        assert bms.control_charge_current == 0
+        assert bms.control_discharge_current == 100
+        assert bms.control_allow_charge is False
+        assert bms.control_allow_discharge is True
+
+    def test_discharge_fet_off_sets_dcl_to_zero(self, monkeypatch):
+        bms = self._parse_status(1, 0)
+        self._configure_current_limits(monkeypatch, bms)
+
+        bms.manage_charge_and_discharge_current()
+
+        assert bms.control_discharge_current == 0
+        assert bms.control_charge_current == 50
+        assert bms.control_allow_discharge is False
+        assert bms.control_allow_charge is True
+
+    def test_enabled_fets_preserve_current_limits(self, monkeypatch):
+        bms = self._parse_status(1, 1)
+        self._configure_current_limits(monkeypatch, bms)
+
+        bms.manage_charge_and_discharge_current()
+
+        assert bms.control_charge_current == 50
+        assert bms.control_discharge_current == 100
+        assert bms.control_allow_charge is True
+        assert bms.control_allow_discharge is True
+
+    @staticmethod
+    def _get_current(monkeypatch, bms, current):
+        import utils
+
+        monkeypatch.setattr(utils, "CURRENT_CORRECTION", False)
+        bms.dbus_external_objects = None
+        bms.current = current
+        return bms.get_current()
+
+    def test_charge_fet_off_clamps_positive_current(self, monkeypatch):
+        bms = self._parse_status(0, 1)
+        assert self._get_current(monkeypatch, bms, 0.5) == 0
+
+    def test_discharge_fet_off_clamps_negative_current(self, monkeypatch):
+        bms = self._parse_status(1, 0)
+        assert self._get_current(monkeypatch, bms, -0.5) == 0
+
+    def test_charge_fet_off_preserves_negative_current(self, monkeypatch):
+        bms = self._parse_status(0, 1)
+        assert self._get_current(monkeypatch, bms, -0.5) == -0.5
+
+    def test_discharge_fet_off_preserves_positive_current(self, monkeypatch):
+        bms = self._parse_status(1, 0)
+        assert self._get_current(monkeypatch, bms, 0.5) == 0.5
+
+    def test_enabled_fets_preserve_positive_current(self, monkeypatch):
+        bms = self._parse_status(1, 1)
+        assert self._get_current(monkeypatch, bms, 0.5) == 0.5
+
+    def test_enabled_fets_preserve_negative_current(self, monkeypatch):
+        bms = self._parse_status(1, 1)
+        assert self._get_current(monkeypatch, bms, -0.5) == -0.5

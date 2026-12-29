@@ -448,8 +448,8 @@ class Jkbms_pb(Battery):
 
         logger.debug("bal: " + str(bal) + " charge: " + str(charge) + " discharge: " + str(discharge) + " heat: " + str(heat))
 
-        self.charge_fet = 1 if charge != 0 else 0
-        self.discharge_fet = 1 if discharge != 0 else 0
+        self.charge_fet = bool(charge)
+        self.discharge_fet = bool(discharge)
         self.balancing = 1 if bal != 0 else 0
         self.heating = 1 if heat != 0 else 0
 
