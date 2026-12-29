@@ -423,6 +423,11 @@ class Daly(Battery):
                 frameCell[1],
                 frameCell[2],
             ) = unpack_from(">Bhhh", cells_volts_data, 8 * i)
+            # the BMS numbers the sentences 1, 2, ...; a wrong number would put voltages on the wrong cells
+            if frame != i + 1:
+                logger.debug(f"read_cells_volts: unexpected frame number {frame} in sentence {i + 1}")
+                self.cells_volts_data_lastreadbad = True
+                return True
             for idx in range(3):
                 cellnum = ((frame - 1) * 3) + idx  # daly is 1 based, driver 0 based
                 if cellnum >= self.cell_count:
@@ -438,15 +443,14 @@ class Daly(Battery):
             logger.debug("No data received in read_cell_voltage_range_data()")
             return False
 
-        (
-            cell_max_voltage,
-            self.cell_max_no,
-            cell_min_voltage,
-            self.cell_min_no,
-        ) = unpack_from(">hbhb", minmax_data)
+        cell_max_voltage, cell_max_no, cell_min_voltage, cell_min_no = unpack_from(">hbhb", minmax_data)
+        cells = self.cell_count or 48
+        if not (0 < cell_min_voltage <= cell_max_voltage and 1 <= cell_min_no <= cells and 1 <= cell_max_no <= cells):
+            logger.debug("read_cell_voltage_range_data: implausible values, ignoring")
+            return False
         # Daly cells numbers are 1 based and not 0 based
-        self.cell_min_no -= 1
-        self.cell_max_no -= 1
+        self.cell_min_no = cell_min_no - 1
+        self.cell_max_no = cell_max_no - 1
         # Voltage is returned in mV
         self.cell_max_voltage = cell_max_voltage / 1000
         self.cell_min_voltage = cell_min_voltage / 1000
@@ -476,6 +480,10 @@ class Daly(Battery):
             return False
 
         max_temp, max_no, min_temp, min_no = unpack_from(">bbbb", minmax_data)
+        # raw value = degrees C + 40; accept -40 C to 100 C
+        if not (0 <= min_temp <= max_temp <= 140):
+            logger.debug(f"read_temperature_range_data: implausible values {min_temp}, {max_temp}, ignoring")
+            return False
         self.temperature_1 = min_temp - self.TEMP_ZERO_CONSTANT
         self.temperature_2 = max_temp - self.TEMP_ZERO_CONSTANT
         return True

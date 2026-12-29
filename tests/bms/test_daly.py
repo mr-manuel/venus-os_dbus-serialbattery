@@ -141,18 +141,30 @@ class TestChecksumCollisions:
         assert bms.cells[0].voltage == pytest.approx(3.556)
         assert bms.get_max_cell_voltage() == pytest.approx(3.556)
 
-    def test_frame_number_zero_overwrites_last_cells(self):
-        # frame number 1 -> 0 (bit 0 cleared) and the unused byte +1 (bit 0 set)
+    def test_wrong_frame_number_is_ignored(self):
+        # frame number 1 -> 0 (bit 0 cleared) and the unused byte +1 (bit 0 set); without the frame-number check,
+        # cellnum = (0 - 1) * 3 + idx = -3, -2, -1 and Python would write cells 2, 3 and 4 instead of 1, 2 and 3
         bad = flip(CELLS_1, (4, 0), (11, 0))
         bms = make_bms()
-        assert bms.read_cells_volts(FakeSerial([bad + CELLS_2])) is True
-        # cellnum = (0 - 1) * 3 + idx = -3, -2, -1: Python writes cells 2, 3 and 4 instead of 1, 2 and 3,
-        # then the second sentence overwrites cell 4. Cell 1 keeps its old value (here: none).
-        assert [c.voltage for c in bms.cells] == [None, 3.300, 3.301, 3.303]
+        assert bms.read_cells_volts(FakeSerial([bad + CELLS_2])) is True  # a single bad read is tolerated
+        assert [c.voltage for c in bms.cells] == [None, None, None, None]
+        assert bms.cells_volts_data_lastreadbad is True
 
-    def test_temperature_wraps_negative(self):
-        # +0x80 in max temperature and +0x80 in the unused byte: 25 C -> -103 C
+    def test_negative_temperature_is_rejected(self):
+        # +0x80 in max temperature and +0x80 in the unused byte would read 25 C as -103 C
         bad = flip(TEMP_FRAME, (4, 7), (8, 7))
         bms = make_bms()
-        assert bms.read_temperature_range_data(FakeSerial([bad])) is True
-        assert bms.temperature_2 == -103
+        assert bms.read_temperature_range_data(FakeSerial([bad])) is False
+        assert (bms.temperature_1, bms.temperature_2) == (None, None)
+
+    def test_min_max_cell_decodes(self):
+        bms = make_bms()
+        assert bms.read_cell_voltage_range_data(FakeSerial([MINMAX_FRAME])) is True
+        assert (bms.cell_max_voltage, bms.cell_max_no, bms.cell_min_voltage, bms.cell_min_no) == (3.303, 3, 3.300, 0)
+
+    def test_min_max_cell_number_out_of_range_is_rejected(self):
+        # max cell number 4 -> 132 (+0x80) and the unused byte +0x80
+        bad = flip(MINMAX_FRAME, (6, 7), (10, 7))
+        bms = make_bms()
+        assert bms.read_cell_voltage_range_data(FakeSerial([bad])) is False
+        assert bms.cell_max_no is None
