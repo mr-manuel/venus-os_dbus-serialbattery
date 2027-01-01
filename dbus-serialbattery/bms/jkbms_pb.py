@@ -401,7 +401,7 @@ class Jkbms_pb(Battery):
 
         # MOSFET temperature
         temperature_mos = unpack_from("<h", status_data, 144)[0] / 10
-        self.to_temperature(0, temperature_mos if temperature_mos < 99 else (100 - temperature_mos))
+        self.to_temperature(0, temperature_mos)
 
         # Temperature sensors
         temperature_1 = unpack_from("<h", status_data, 162)[0] / 10
@@ -410,13 +410,13 @@ class Jkbms_pb(Battery):
         temperature_4 = unpack_from("<h", status_data, 258)[0] / 10
 
         if unpack_from("<B", status_data, 214)[0] & 0x02:
-            self.to_temperature(1, temperature_1 if temperature_1 < 99 else (100 - temperature_1))
+            self.to_temperature(1, temperature_1)
         if unpack_from("<B", status_data, 214)[0] & 0x04:
-            self.to_temperature(2, temperature_2 if temperature_2 < 99 else (100 - temperature_2))
+            self.to_temperature(2, temperature_2)
         if unpack_from("<B", status_data, 214)[0] & 0x10:
-            self.to_temperature(3, temperature_3 if temperature_3 < 99 else (100 - temperature_3))
+            self.to_temperature(3, temperature_3)
         if unpack_from("<B", status_data, 214)[0] & 0x20:
-            self.to_temperature(4, temperature_4 if temperature_4 < 99 else (100 - temperature_4))
+            self.to_temperature(4, temperature_4)
 
         # Battery voltage
         self.voltage = unpack_from("<I", status_data, 150)[0] / 1000
