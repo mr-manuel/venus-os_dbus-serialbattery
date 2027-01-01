@@ -1,12 +1,15 @@
 # -*- coding: utf-8 -*-
 """Tests for JKBMS PB deterministic serial protocol."""
 
-import sys
 import os
+import struct
+import sys
+
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "dbus-serialbattery"))
 
-from bms.jkbms_pb import Jkbms_pb  # noqa: E402
+from bms.jkbms_pb import Cell, Jkbms_pb  # noqa: E402
 
 # -- Test data from LA1010 capture (Monitor polling bat3, 2026-04-03) --
 
@@ -305,3 +308,17 @@ class TestNaming:
         # by dbushelper.callback_custom_name and override this default.
         bms = self._bms(serial="BB02")
         assert bms.custom_name() == ""
+
+
+@pytest.mark.parametrize("celsius", [-20, -1, 0, 25, 98.9, 99, 100])
+def test_temperatures_are_plain_signed_values(celsius):
+    """The status frame sends signed 0.1 degree values, so no sign conversion applies."""
+    frame = bytearray(STATUS_RESPONSE)
+    for offset in (144, 162, 164, 256, 258):
+        struct.pack_into("<h", frame, offset, round(celsius * 10))
+    frame[214] = 0x36  # all four sensors present
+    bms = Jkbms_pb("/dev/fake", 115200, b"\x03")
+    bms.cell_count = 16
+    bms.cells = [Cell(False) for _ in range(16)]
+    assert bms.read_status_data(frame)
+    assert [bms.temperature_mos, bms.temperature_1, bms.temperature_2, bms.temperature_3, bms.temperature_4] == [celsius] * 5
